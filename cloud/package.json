@@ -1,0 +1,7 @@
+{
+  "name": "stone-age",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"process.stdout.write('ok\\n')\""
+  }
+}
