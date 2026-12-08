@@ -222,20 +222,8 @@ func RollLuck(rnd *rand.Rand) int {
 	return 1
 }
 
-// KillExp 是打倒一只敌人得到的经验（battle.c 的经验分配）：
-// 自己比敌人高 5 级以内拿全额；再高就按 (5 + 15 − 等级差) / 15 递减，至少 1。
-func KillExp(exp, myLevel, enemyLevel int) int {
-	const maxLevel, div = 5, 15 // EXPGET_MAXLEVEL / EXPGET_DIV
-	b := myLevel - enemyLevel
-	if b <= maxLevel {
-		return exp
-	}
-	b = maxLevel + div - b
-	if b > div {
-		b = div
-	}
-	if b <= 0 {
-		return 1
-	}
-	return max(1, exp*b/div)
+// KillExp 是打倒一只敌人得到的经验。
+// 原版自己比敌人高出 5 级以后会递减，差到 20 级就只剩 1 点。这里拿这只怪的完整经验，不再按等级差削减。
+func KillExp(exp, _, _ int) int {
+	return exp
 }

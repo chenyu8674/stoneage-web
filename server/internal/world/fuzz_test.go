@@ -57,6 +57,7 @@ func TestHostileClientInputs(t *testing.T) {
 		"GmCommand":        func() { w.GmCommand(id, "/"+S()+" "+S()) },
 		"GmListReq":        func() { w.GmListReq(id, S()) },
 		"QuestReq":         func() { w.QuestReq(id) },
+		"QuestWarp":        func() { w.QuestWarp(id, S()) },
 		"GmDetailReq":      func() { w.GmDetailReq(id, S(), I()) },
 		"ReturnHome":       func() { w.ReturnHome(id) },
 		"BattleCommand":    func() { w.BattleCommand(id, S(), I(), I()) },

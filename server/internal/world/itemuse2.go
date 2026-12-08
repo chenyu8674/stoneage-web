@@ -123,6 +123,9 @@ func (w *World) mysteriousGift(e *entity, slot int, def *data.ItemDef) {
 		return
 	}
 	pet := w.petFromEnemy(en)
+	if def.ID == marefiaPack1 || def.ID == marefiaPack2 {
+		w.fullMarefia(e, pet) // 宠物包直接开出喂满并做完对话的 79 级
+	}
 	w.addPet(e, pet)
 	w.sysMsg(e, "拿到"+pet.Name, colorYellow)
 	w.useUp(e, slot)

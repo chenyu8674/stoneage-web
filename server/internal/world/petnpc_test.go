@@ -1,9 +1,11 @@
 package world
 
 import (
+	"math"
 	"strings"
 	"testing"
 
+	"sa/server/internal/battle"
 	"sa/server/internal/data"
 	"sa/server/internal/proto"
 )
@@ -165,6 +167,42 @@ func TestExchangeGetPet(t *testing.T) {
 			t.Errorf("等级应在敌人的等级范围：%d", pet.Level)
 		}
 	})
+}
+
+// 转生任务领到的玛蕾菲雅：1 级喂满灵石（成长率 50）再按平均值升到 79，对话上限也是 79，主人是领取的人。
+func TestQuestMarefiaFullStone(t *testing.T) {
+	w, db, g := setup(t)
+	c, _ := petOwner(t, w, db, "领玛蕾", 80, 60)
+	id := int(c.ID)
+	var pet *Pet
+	exChar(w, id, func(p *entity) {
+		if w.exGetPet(p, "1479", 0) {
+			pet = p.pets.Pets[0]
+		}
+	})
+	tp := g.Battle.Temps[718]
+	if pet == nil || tp == nil || pet.TempNo != 718 || pet.EnemyID != 1479 || !pet.EventPet {
+		t.Fatalf("应是任务给的模板 718：%+v", pet)
+	}
+	if pet.Level != 79 || pet.LimitLevel != 79 || pet.GetLevel != 1 || pet.Exp != 0 || pet.Owner != c.ID {
+		t.Fatalf("应是自己的 79 级、上限 79：%+v", pet)
+	}
+	if pet.Alloc != [4]int{50, 50, 50, 50} || pet.Rank != data.EnemyRank(tp) {
+		t.Fatalf("成长率应喂到 50、档次保持模板的档：%v %d", pet.Alloc, pet.Rank)
+	}
+	rank := pet.Rank
+	f := float64(rankRand[rank][0]+rankRand[rank][1]) / 2 * 0.01
+	want := int(math.Round(float64(tp.InitNum)*(float64(tp.Base[0])+2.5) + 78*(float64(marefiaStoneMax)+2.5)*f))
+	if pet.Vital != want || pet.Str != want || pet.Tgh != want || pet.Dex != want || pet.Born == nil || pet.Born[0] != int(math.Round(float64(tp.InitNum)*(float64(tp.Base[0])+2.5))) {
+		t.Fatalf("四围应按 1 级喂满再升 78 级的平均值：想要 %d，实际 %d %d %d %d 出生 %v", want, pet.Vital, pet.Str, pet.Tgh, pet.Dex, pet.Born)
+	}
+	d := pet.derive()
+	if pet.HP != d.HP || d.HP != 1400 || d.Atk != 250 || d.Def != 250 || d.Quick != 200 {
+		t.Fatalf("满血与攻防敏应按四围换算：%d %+v", pet.HP, d)
+	}
+	if pet.VariableAI != battle.MaxVariableAI {
+		t.Fatalf("升 78 级的忠诚变动应到上限：%d", pet.VariableAI)
+	}
 }
 
 // fmtMsgs 把讯息里的窗口与聊天文字接起来（检查显示了什么用）。

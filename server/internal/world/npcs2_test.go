@@ -103,6 +103,93 @@ func TestCharm(t *testing.T) {
 	}
 }
 
+// 玛丽娜丝医院的美容师多一项「重置属性」：确认后四项清零，点数加回去，超出的当前 HP 收到新上限。
+func TestCharmReset(t *testing.T) {
+	w, db, _ := setup(t)
+	var n *entity
+	w.Do(func() {
+		for _, es := range w.floors {
+			for _, e := range es {
+				if e.npc != nil && e.npc.Function == "Charm" && e.floor == 2005 && e.x == 19 && e.y == 15 {
+					n = e
+				}
+			}
+		}
+	})
+	if n == nil {
+		t.Fatal("没有渔村医院的美容师")
+	}
+	var other *entity
+	w.Do(func() {
+		for _, es := range w.floors {
+			for _, e := range es {
+				if e.npc != nil && e.npc.Function == "Charm" && !(e.floor == 2005 && e.x == 19 && e.y == 15) {
+					other = e
+				}
+			}
+		}
+	})
+	if other == nil {
+		t.Fatal("没有其它村子的美容师")
+	}
+	c2, cl2 := besideNPC(t, w, db, "otherpretty", other)
+	w.Talk(int(c2.ID), other.id)
+	if win, _ := find[*proto.NpcWindow](cl2.take()); win == nil || strings.Contains(win.Text, "重置属性") {
+		t.Fatalf("其它美容师不应有重置：%+v", win)
+	}
+
+	c, cl := besideNPC(t, w, db, "resetpretty", n)
+	id := int(c.ID)
+	w.Do(func() {
+		e := w.players[id]
+		e.char.Vital, e.char.Str, e.char.Tgh, e.char.Dex = 10, 20, 30, 40
+		e.char.Points, e.char.HP = 1, 500
+	})
+	w.Talk(id, n.id)
+	win, ok := find[*proto.NpcWindow](cl.take())
+	if !ok || !strings.Contains(win.Text, "重置属性") || !strings.Contains(win.Text, "给我魅力") {
+		t.Fatalf("菜单应有重置和魅力：%+v", win)
+	}
+	w.NpcWindowReply(id, n.id, win.Seq, 0, "1")
+	if win, _ := find[*proto.NpcWindow](cl.take()); win == nil || win.Buttons != BtnYesNo || !strings.Contains(win.Text, "stone") {
+		t.Fatalf("第一项仍是加魅力：%+v", win)
+	}
+	w.Talk(id, n.id)
+	win, _ = find[*proto.NpcWindow](cl.take())
+	w.NpcWindowReply(id, n.id, win.Seq, 0, "2")
+	win, ok = find[*proto.NpcWindow](cl.take())
+	if !ok || win.Seq != seqCharmReset || win.Buttons != BtnYesNo || !strings.Contains(win.Text, "可分配的点数") {
+		t.Fatalf("应先确认：%+v", win)
+	}
+	w.NpcWindowReply(id, n.id, win.Seq, BtnNo, "")
+	w.Do(func() {
+		e := w.players[id]
+		if e.char.Vital != 10 || e.char.Points != 1 || e.char.HP != 500 {
+			t.Fatalf("按否不应改：体 %d 点 %d HP %d", e.char.Vital, e.char.Points, e.char.HP)
+		}
+	})
+	w.Talk(id, n.id)
+	win, _ = find[*proto.NpcWindow](cl.take())
+	w.NpcWindowReply(id, n.id, win.Seq, 0, "2")
+	win, _ = find[*proto.NpcWindow](cl.take())
+	w.NpcWindowReply(id, n.id, win.Seq, BtnYes, "")
+	msgs := cl.take()
+	if win, _ := find[*proto.NpcWindow](msgs); win == nil || !strings.Contains(win.Text, "已经重置") {
+		t.Fatalf("确认后应说已重置：%+v", win)
+	}
+	st, _ := find[*proto.Status](msgs)
+	w.Do(func() {
+		e := w.players[id]
+		if e.char.Vital != 0 || e.char.Str != 0 || e.char.Tgh != 0 || e.char.Dex != 0 || e.char.Points != 101 || e.char.HP != 1 {
+			t.Fatalf("四项应清零、点数 101、HP 收到 1：体腕耐敏 %d %d %d %d 点 %d HP %d",
+				e.char.Vital, e.char.Str, e.char.Tgh, e.char.Dex, e.char.Points, e.char.HP)
+		}
+	})
+	if st == nil || st.Vital != 0 || st.Str != 0 || st.Points != 101 || st.MaxHp != 1 || st.HP != 1 || st.Atk != 0 || st.Def != 0 || st.Agi != 0 {
+		t.Fatalf("当前能力应随四围变成 0：%+v", st)
+	}
+}
+
 // 占卜师（sainasu/uranai：等级 × 1）：付钱后按运气说 luckN 里的一句。
 func TestLuckyMan(t *testing.T) {
 	w, db, _ := setup(t)

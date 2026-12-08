@@ -95,6 +95,7 @@
     "GmCommand": [["text", "string"]],
     "GmListReq": [["kind", "string"]],
     "QuestReq": [],
+    "QuestWarp": [["hint", "string"]],
     "GmDetailReq": [["kind", "string"], ["id", "int"]],
     "Logout": []
   },

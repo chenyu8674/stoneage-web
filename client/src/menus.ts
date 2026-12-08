@@ -7,7 +7,7 @@
 // 坐标都是原版 800×600 模式下的值（这些窗口原版用 lpDraw->xSize 居中或固定在左上角，不再平移）。
 
 import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CVendorList, VendorEntry } from "./proto.gen.ts";
-import { FONT, SYS, measure, type Ui, InputBox } from "./ui.ts";
+import { FONT, MID_X, SYS, VIEW_W, measure, type Ui, InputBox } from "./ui.ts";
 import { ItemWindow } from "./items.ts";
 import { TradeWindow } from "./trade.ts";
 import { ActionWindow } from "./actions.ts";
@@ -57,19 +57,22 @@ export interface Settings {
   quickBattle: boolean; // 快速战斗（额外新功能）：不进战斗画面，照战斗设定自动打完
   minimap: boolean;    // 右上角常显小地图（额外新功能，地图窗口里开关）
   showExp: boolean;    // 系统菜单「经验显示」：打完在聊天栏写得到的经验（menu.cpp 经验开关）
-  names: boolean;      // F11：头顶名字（nameOverTheHeadFlag；原版预设关，这里预设开）
   mapArt: boolean;     // 地图窗口与小地图用地块 / 建筑的图画（实景），关掉是平均色的色块
 }
 
 const DEFAULTS: Settings = {
   chatLines: 6, chatColor: 0, voice: 3, bgmVolume: 15, bgmPitches: {}, seVolume: 15,
   stereo: true, mute: false, smoothCursor: false, hideOthers: false, autoBattle: false, quickBattle: false, minimap: false,
-  showExp: true, names: true, mapArt: true,
+  showExp: true, mapArt: true,
 };
 const KEY = "sa.settings";
 
 function loadSettings(): Settings {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...DEFAULTS }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    delete saved.names; // 头顶名字不再可关，丢掉以前 F11 存下来的开关
+    return { ...DEFAULTS, ...saved };
+  } catch { return { ...DEFAULTS }; }
 }
 export const settings: Settings = loadSettings();
 export function saveSettings() {
@@ -103,6 +106,7 @@ export interface MenuHost {
   magicUse(slot: number, target: number): void; // 地图上用咒术（lssproto_MU_send）
   dropGold(amount: number): void;               // 丢石币（lssproto_DG_send）
   itemDrop(slot: number, name: string): void;
+  itemDropNow(slot: number): void;          // 不询问，直接丢掉
   petItem(pet: number, from: number, to: number): void; // 宠物身上的道具（lssproto_PetItemEquip_send）
   petSkill(pet: number, skill: number, data: string): void; // 地图上用宠物技能（lssproto_PS_send）
   petState(slot: number, state: string): void;  // 宠物窗口的状态钮（rest / standby / battle）
@@ -126,6 +130,7 @@ export interface MenuHost {
   gmList(kind: string): void;                   // GM 窗口的清单（GmListReq）
   gmDetail(kind: string, id: number): void;     // 清单里一项的详情（GmDetailReq）
   questReq(): void;                             // 任务日志（QuestReq，打开任务窗口时要一次）
+  questWarp(hint: string): void;               // 双击任务，传到提示里的 NPC（QuestWarp）
   vendor(cmd: string, title: string, kinds: number[], slots: number[], prices: number[]): void; // 摆摊（Vendor）
   partyKick(slot: number): void;                // 状态窗口队伍页的踢人（lssproto_KTEAM_send）
   accountReq(): void;                           // 系统窗口"个人信息"：要账号资料（AccountInfoReq）
@@ -176,7 +181,7 @@ export class Menus {
       ui, level: () => host.status?.level ?? 1, trans: () => host.status?.trans ?? 0, mp: () => host.status?.mp ?? 0, name: () => host.status?.name ?? "",
       pets: () => (this.pets?.pets ?? []).map((p) => ({ slot: p.slot, name: p.freeName || p.name })),
       partyMembers: () => host.party().map((p, slot) => p && p.id !== host.selfId() ? { slot, name: p.name } : null).filter((x): x is { slot: number; name: string } => x !== null),
-      move: (f, t) => host.itemMove(f, t), use: (s, t) => host.itemUse(s, t), drop: (s, n) => host.itemDrop(s, n),
+      move: (f, t) => host.itemMove(f, t), use: (s, t) => host.itemUse(s, t), drop: (s, n) => host.itemDrop(s, n), dropNow: (s) => host.itemDropNow(s),
       magicUse: (s, t) => host.magicUse(s, t), dropGold: (n) => host.dropGold(n), canvas: host.canvas,
       petList: () => this.pets?.pets ?? [], ridePet: () => this.pets?.ride ?? -1,
       petItem: (p, f, t) => host.petItem(p, f, t), notice: (text) => host.chat(text, FONT.YELLOW),
@@ -199,7 +204,7 @@ export class Menus {
       gold: () => this.items.inv.gold, send: (cmd, title = "", kinds = [], slots = [], prices = []) => host.vendor(cmd, title, kinds, slots, prices),
       chat: (t, c) => host.chat(t, c),
     });
-    this.quests = new QuestWindow({ ui, chat: (t, c) => host.chat(t, c), se: (no) => host.uiSe(no), refresh: () => host.questReq() });
+    this.quests = new QuestWindow({ ui, chat: (t, c) => host.chat(t, c), se: (no) => host.uiSe(no), refresh: () => host.questReq(), warp: (hint) => host.questWarp(hint) });
     this.actions = new ActionWindow({ ui, act: (no) => host.action(no), emote: (spr) => host.emote(spr) });
     this.family = new FamilyWindow({
       ui, canvas: host.canvas, send: (t) => host.family(t), reply: (w, b, d) => host.fmReply(w, b, d), chat: (t, c) => host.chat(t, c),
@@ -329,24 +334,52 @@ export class Menus {
     this.changed();
   }
 
+  /** 自动抓宠开关（战斗设定「其他」页的同一项） */
+  private toggleCapture() {
+    const name = this.host.status?.name ?? "";
+    if (!name) return;
+    const on = this.ai.toggleCapture(name);
+    this.host.chat(on ? "开启自动抓宠！" : "关闭自动抓宠！", FONT.RED);
+  }
+
   // ---------------- 任务栏 ----------------
   // 原版：底图 CG_TASK_BAR_BACK 常驻 (TASK_BAR_X, TASK_BAR_Y) = (320, 468 + 120)，鼠标进到 y ≥ 576 时按钮才升起。
   // 这里按需求改为按钮常驻显示（不再藏在画面下方）。按钮图的锚点偏移本身就按 800 宽排好了，底图却只有 640 宽
   // （原版 800 模式下贴在左边，右侧露空），这里再补画一次铺满 800。
   private taskBar() {
     const ui = this.ui, TASK_BAR_X = 320, TASK_BAR_Y = 588;
-    ui.image(CG.TASK_BAR_BACK, TASK_BAR_X, TASK_BAR_Y);
-    ui.image(CG.TASK_BAR_BACK, TASK_BAR_X + 160, TASK_BAR_Y);
+    for (let dx = 0; dx <= VIEW_W - TASK_BAR_X; dx += 160) ui.image(CG.TASK_BAR_BACK, TASK_BAR_X + dx, TASK_BAR_Y);
     const x = TASK_BAR_X, y = TASK_BAR_Y;
     const btn = (num: number, dx: number, on: boolean, id: string) => ui.image(num + (on ? 1 : 0), x + dx, y, id) && ui.clicked(id);
     const todo = (name: string) => this.host.chat(`${name}功能尚未开放。`, FONT.RED);
+    // 按钮按原图从左排到约 640，不再互相叠上。右边是四个开关，字距用平常的 14 像素。
     if (btn(CG.TASK_BAR_MAP, 0, this.mapOpen, "tb-map")) this.toggleMap();
-    if (btn(CG.TASK_BAR_STATUS, 24, this.statusOpen, "tb-status")) this.toggleStatus();
-    if (btn(CG.TASK_BAR_PET, 48, this.petWnd.open, "tb-pet")) this.togglePets();
-    if (btn(CG.TASK_BAR_ITEM, 72, this.items.open, "tb-item")) this.toggleItems();
-    if (btn(CG.TASK_BAR_MAIL, 95, this.mail.open, "tb-mail")) this.toggleMail();
-    if (btn(CG.TASK_BAR_ALBUM, 118, album.open, "tb-album")) this.toggleAlbum();
-    if (btn(CG.TASK_BAR_SYSTEM, 140, this.systemOpen, "tb-system")) this.toggleSystem();
+    if (btn(CG.TASK_BAR_STATUS, 0, this.statusOpen, "tb-status")) this.toggleStatus();
+    if (btn(CG.TASK_BAR_PET, 0, this.petWnd.open, "tb-pet")) this.togglePets();
+    if (btn(CG.TASK_BAR_ITEM, 0, this.items.open, "tb-item")) this.toggleItems();
+    if (btn(CG.TASK_BAR_MAIL, 0, this.mail.open, "tb-mail")) this.toggleMail();
+    if (btn(CG.TASK_BAR_ALBUM, 0, album.open, "tb-album")) this.toggleAlbum();
+    if (btn(CG.TASK_BAR_SYSTEM, 0, this.systemOpen, "tb-system")) this.toggleSystem();
+    const capName = this.host.status?.name ?? "";
+    const cap = capName ? this.ai.captureOn(capName) : false;
+    const enc = this.host.autoEncount();
+    const switches: { id: string; on: boolean; label: string; tip: string; go: () => void }[] = [
+      { id: "tb-auto", on: settings.autoBattle, label: "自动", tip: "自动战斗，和战斗设定里的开关是同一个。", go: () => this.toggleAuto() },
+      { id: "tb-quick", on: settings.quickBattle, label: "快速", tip: "快速战斗，和战斗设定里的开关是同一个。", go: () => this.toggleQuick() },
+      { id: "tb-cap", on: cap, label: "抓宠", tip: "自动抓宠，和战斗设定里的开关是同一个。只抓 1 级的敌人。", go: () => this.toggleCapture() },
+      { id: "tb-enc", on: enc, label: "遇敌", tip: "自动遇敌，和战斗设定里的开关是同一个。", go: () => this.host.setAutoEncount(!enc) },
+    ];
+    const gap = 8;
+    const widths = switches.map((s) => Math.ceil(measure(s.label)));
+    let sx = VIEW_W - 2 - widths.reduce((a, b) => a + b, 0) - gap * (switches.length - 1);
+    switches.forEach((s, i) => {
+      const w = widths[i];
+      ui.hitBox(sx, 576, sx + w, 600, s.id);
+      ui.text(sx, 581, s.label, s.on ? FONT.GREEN : FONT.GRAY);
+      if (ui.hovered(s.id)) ui.bottomLine = s.tip;
+      if (ui.clicked(s.id)) s.go();
+      sx += w + gap;
+    });
   }
 
   // ---------------- 地图窗口 ----------------
@@ -483,7 +516,7 @@ export class Menus {
   private duelWindow() {
     const ui = this.ui, d = this.duel!;
     if (performance.now() - d.at > 300 * 1000 / 60) { this.duel = null; return; }
-    const wx = 224, wy = 168;
+    const wx = 224 + MID_X, wy = 168;
     ui.window(wx, wy, 3, 3, "duel-wnd");
     ui.image(CG.WND_TITLE_RESULT, wx + 96, wy + 27);
     this.rects.push([wx, wy, wx + 192, wy + 144]);
@@ -496,7 +529,7 @@ export class Menus {
   private resultWindow() {
     const ui = this.ui, r = this.result!;
     if (performance.now() - r.at > 300 * 1000 / 60) { this.result = null; return; }
-    const wx = 240, wy = 180, mx = wx + 160;
+    const wx = 240 + MID_X, wy = 180, mx = wx + 160;
     ui.window(wx, wy, 5, 6, "result-wnd");
     ui.image(CG.WND_TITLE_RESULT, wx + 5 * 32, wy + 27);
     this.rects.push([wx, wy, wx + 320, wy + 288]);
@@ -563,7 +596,7 @@ export class Menus {
     this.removeAccountBoxes();
     this.account = null;
     this.host.accountReq();
-    const W = 6, wx = (800 - W * 64) / 2, wy = (600 - 9 * 48) / 2;
+    const W = 6, wx = (VIEW_W - W * 64) / 2, wy = (600 - 9 * 48) / 2;
     const make = (y: number, max: number) => {
       const b = new InputBox(this.host.canvas, wx + 150, y, 180, 16, { password: true, maxLength: max });
       b.el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") this.go("main"); });
@@ -575,7 +608,7 @@ export class Menus {
   private removeAccountBoxes() { for (const b of this.acctBoxes) b.remove(); this.acctBoxes = []; }
 
   private accountWnd() {
-    const ui = this.ui, W = 6, H = 9, wx = (800 - W * 64) / 2, wy = (600 - H * 48) / 2;
+    const ui = this.ui, W = 6, H = 9, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     this.frameWnd(wx, wy, W, H, CG.WND_TITLE_SYSTEM);
     ui.box(wx + 22, wy + 44, wx + W * 64 - 22, wy + H * 48 - 10, "rgba(0,0,0,0.45)", true);
     const x = wx + 36, a = this.account;
@@ -613,7 +646,7 @@ export class Menus {
   // 原版 _NEW_SYSTEM_MENU 是 7×8 的三栏窗口，大半是私服功能（充值、卡密等）。这里只放实现了的项目，
   // 用同样的行距（34）与栏距（140），窗口缩成 5×7。
   private systemMain() {
-    const W = 5, H = 7, wx = (800 - W * 64) / 2, wy = (600 - H * 48) / 2;
+    const W = 5, H = 7, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     this.frameWnd(wx, wy, W, H, CG.WND_TITLE_SYSTEM);
     const x = wx + 28;
     let y = wy + 54;
@@ -659,7 +692,7 @@ export class Menus {
 
   // systemWndNo 1 / 7：3×3 确认窗，确定 / 不要
   private confirmWnd(yes: () => void) {
-    const wx = (800 - 3 * 64) / 2, wy = (600 - 3 * 48) / 2;
+    const wx = (VIEW_W - 3 * 64) / 2, wy = (600 - 3 * 48) / 2;
     this.frameWnd(wx, wy, 3, 3, CG.WND_TITLE_LOGOUT);
     const x = wx + 38, y = wy + 56;
     if (this.item(x, y, "     确  定     ", "sys-yes")) yes();
@@ -668,7 +701,7 @@ export class Menus {
 
   // systemWndNo 2：聊天设定（原版的"记录文字"即聊天快捷语，还没做，不显示）
   private chatWnd() {
-    const wx = (800 - 4 * 64) / 2, wy = (600 - 8 * 48) / 2;
+    const wx = (VIEW_W - 4 * 64) / 2, wy = (600 - 8 * 48) / 2;
     this.frameWnd(wx, wy, 4, 8, CG.WND_TITLE_CHAT);
     const x = wx + 56;
     let y = wy + 56;
@@ -690,7 +723,7 @@ export class Menus {
 
   // systemWndNo 3：音效设定
   private seWnd() {
-    const wx = (800 - 4 * 64) / 2, wy = (600 - 6 * 48) / 2;
+    const wx = (VIEW_W - 4 * 64) / 2, wy = (600 - 6 * 48) / 2;
     this.frameWnd(wx, wy, 4, 6, CG.WND_TITLE_SE);
     const x = wx + 56;
     let y = wy + 64;
@@ -712,7 +745,7 @@ export class Menus {
 
   // systemWndNo 4：背景音乐
   private bgmWnd() {
-    const wx = (800 - 4 * 64) / 2, wy = (600 - 8 * 48) / 2;
+    const wx = (VIEW_W - 4 * 64) / 2, wy = (600 - 8 * 48) / 2;
     this.frameWnd(wx, wy, 4, 8, CG.WND_TITLE_BGM);
     const x = wx + 56;
     let y = wy + 64;
@@ -735,7 +768,7 @@ export class Menus {
 
   // systemWndNo 6：滑鼠设定。正常 = 原版游戏光标；平滑 = 系统光标（原版说明"两色的滑鼠游标，反应较快"）
   private mouseWnd() {
-    const wx = (800 - 3 * 64) / 2, wy = (600 - 4 * 48) / 2;
+    const wx = (VIEW_W - 3 * 64) / 2, wy = (600 - 4 * 48) / 2;
     this.frameWnd(wx, wy, 3, 4, CG.WND_TITLE_MOUSE);
     const x = wx + 38;
     let y = wy + 56;

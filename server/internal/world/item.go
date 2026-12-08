@@ -162,6 +162,8 @@ func (w *World) sendInventory(e *entity) {
 		}
 		def := w.game.Items[it.ID]
 		if def == nil {
+			// 存档里的编号在道具表里没有。仍发给客户端，才能按住 Ctrl 右键丢掉。
+			msg.Items = append(msg.Items, proto.InvItem{Slot: i, ID: it.ID, Name: "不明道具", Memo: fmt.Sprintf("编号 %d", it.ID), Pile: it.count(), Equip: -1})
 			continue
 		}
 		msg.Items = append(msg.Items, invItem(i, it, def))

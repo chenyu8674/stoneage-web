@@ -10,7 +10,7 @@ import (
 	"sa/server/internal/proto"
 )
 
-// 泪之石（sa60/tear，事件 136，6 转的条件之一）：夕姬（加加 200，夜里）接任务拿女戒 → 水世界 817 (189,513) 的传送点按身上的东西分流 →
+// 泪之石（sa60/tear，事件 136，6 转的条件之一）：夕姬（加加 200）接任务拿女戒 → 水世界 817 (189,513) 的传送点按身上的东西分流 →
 // 洛林（8027）女戒换项链 → 夕姬项链换信 → 传送点到 8028 → 洛林（8028）看了信传到 8029 → 打赢杰夫（带着 2414）传到 8015 →
 // 破帽子给男戒 → 夕姬收男戒与信，给 5 个泪之石，事件 136 做完。
 func TestQuestTear(t *testing.T) {
@@ -26,17 +26,17 @@ func TestQuestTear(t *testing.T) {
 	}
 	c, cl := besideNPC(t, w, db, "tear", yuki)
 	id := int(c.ID)
-	// 夜里（TIME=0：SA 时间 300..700）
+	// 白天也能接（不再看 TIME=0）
 	w.Do(func() {
 		base := w.now()
 		for i := 0; i < 24*60; i++ {
 			at := base.Add(time.Duration(i) * time.Minute)
 			w.now = func() time.Time { return at }
-			if lsSection(w.saHour()) == 0 {
+			if lsSection(w.saHour()) == 2 {
 				return
 			}
 		}
-		t.Fatal("找不到夜里的时间")
+		t.Fatal("找不到白天的时间")
 	})
 	w.Do(func() {
 		p := w.players[id]
@@ -167,7 +167,7 @@ func TestQuestTear(t *testing.T) {
 }
 
 // 可接任务里的"未满足"：140 级、什么都没做的角色，琉璃洞窟（39）与泪之石（136）列成未满足、还差成人礼；
-// 做完成人礼后泪之石只差"夜里"（白天时）；要精灵召唤任务（HERO_I_NOW，系统没开）的古瓜委托（224）不列；可接的排在前面。
+// 做完成人礼后泪之石白天也能接；要精灵召唤任务（HERO_I_NOW，系统没开）的古瓜委托（224）不列；可接的排在前面。
 func TestQuestUnmet(t *testing.T) {
 	w, db, g := setup(t)
 	h := data.Hometowns[0]
@@ -219,8 +219,8 @@ func TestQuestUnmet(t *testing.T) {
 	}
 	w.Do(func() { w.players[id].setEventDone(4) })
 	m, _ = avail()
-	if q := m[136]; q.State != "未满足" || !strings.HasSuffix(q.Hint, "还差：在夜里去") {
-		t.Errorf("做完成人礼后泪之石只差夜里：%+v", q)
+	if q := m[136]; q.State != "可接" {
+		t.Errorf("做完成人礼后泪之石白天应可接：%+v", q)
 	}
 	if q := m[39]; q.State != "可接" {
 		t.Errorf("做完成人礼后琉璃洞窟应可接：%+v", q)
@@ -351,6 +351,26 @@ func TestQuestLumberjack(t *testing.T) {
 		p := w.players[id]
 		if !p.eventDone(115) || p.eventNow(115) {
 			t.Fatalf("事件 115 应做完：%q / %q", p.char.EndEvents, p.char.NowEvents)
+		}
+	})
+}
+
+// 泪之石进行中应能找到洛林。8028、8029 也叫洛林、楼层名也是海底洞窟，传送取楼层编号最小的 8027。
+func TestQuestTearHint(t *testing.T) {
+	w, _, g := setup(t)
+	if g.Floors[8027] == nil {
+		t.Skip("没有 8027 号地图")
+	}
+	w.Do(func() {
+		h := w.questHints()[136]
+		for _, name := range []string{"夕姬", "洛林", "海底洞窟"} {
+			if !strings.Contains(h, name) {
+				t.Fatalf("事件 136 的提示应包含 %s：%s", name, h)
+			}
+		}
+		fl, x, y, _, ok := w.locateQuestNPC("洛林", g.Floors[8027].Name)
+		if !ok || fl != 8027 || x != 10 || y != 7 {
+			t.Fatalf("洛林应传到 8027 (10,7)：%d (%d,%d)", fl, x, y)
 		}
 	})
 }

@@ -10,7 +10,7 @@
 // 邮件宠物（pc.mailPetNo）只记在客户端，宠物邮件窗口（mail.ts）用它。没做的：
 // _PETCOM_ 成长计算（图 55218 不在这套资源里）；原版的音效（play_se）也还没有。
 // 扩展资料（额外新功能，extPanel）：一览页滑鼠停在名字上、或在详细资料页时，窗口右边列出服务端算好的 PetInfo.ext
-// （档次、成长率、预计 / 实际每级成长、1 级推算值、抗性等，算法见 server/internal/world/petext.go）。
+// （档次、档位、预计 / 成长、1 级推算值、抗性等，算法见 server/internal/world/petext.go）。
 
 import type { PetInfo, PetSkill, S2CPets } from "./proto.gen.ts";
 import { ANIM, findAction } from "./assets.ts";
@@ -268,7 +268,10 @@ export class PetWindow {
 
   /**
    * 扩展资料栏（像道具的说明窗口一样另开一个原版样式的窗口，在宠物窗口右边）。
-   * 成长是 ×100 的整数（攻、防、敏、HP）；实际每级成长比预计好的绿字、差的红字。
+   * 成长是 ×100 的整数（攻、防、敏、HP）。成长和每级最高都按血攻防敏显示，括号里是攻防敏合计。
+   * 档位用亮青。升过级的成长用亮青；还没升过级时用当前档位的预测值，灰色。
+   * 0 转的最高档位是模板 +2。转过生的最高档位由服务端按转数算好（满石玛蕾菲雅、130 级），不再 +2。
+   * 最高成长：0 转用当前档次；转过生的用这组最高档位总和对应的档次。倍率与 10 点随机都用平均值。
    */
   private extPanel(p: PetInfo, rects: [number, number, number, number][]) {
     const ui = this.host.ui, x = this.ext.x, y = this.ext.y, ex = p.ext;
@@ -276,6 +279,32 @@ export class PetWindow {
     const lines: [string, string][] = [];
     const f = (v: number, i: number) => (v / 100).toFixed(i === 3 ? 1 : 2);
     const four = (v: number[], fmt: (v: number, i: number) => string) => ["攻", "防", "敏", "血"].map((n, i) => `${n}${fmt(v[i] ?? 0, i)}`).join(" ");
+    const names = ["攻", "防", "敏", "血"];
+    const growText = (v: number[]) => `${[3, 0, 1, 2].map((i) => `${names[i]}${f(v[i] ?? 0, i)}`).join(" ")} (${((v[0] + v[1] + v[2]) / 100).toFixed(2)})`;
+    const derive100 = (vit: number, str: number, tgh: number, dex: number) => {
+      const r = (n: number) => Math.round(n);
+      return [
+        r(str + tgh * 0.1 + vit * 0.1 + dex * 0.05),
+        r(tgh + str * 0.1 + vit * 0.1 + dex * 0.05),
+        r(dex),
+        r(vit * 4 + str + tgh + dex),
+      ];
+    };
+    // 档次 0..5 的成长倍率中间值（RankRandTbl 上下限的平均，÷100），和预计同一套。
+    const rankMid = (rank: number) => 4.75 + Math.min(5, Math.max(0, rank | 0)) * 0.2;
+    const rankOf = (a: number[]) => {
+      const sum = a.reduce((s, v) => s + v, 0);
+      const cuts = [130, 100, 95, 85, 80, 0];
+      for (let i = 0; i < cuts.length; i++) if (sum >= cuts[i]) return i;
+      return 5;
+    };
+    const maxAlloc = ex.std.length === 4 ? (p.trans > 0 ? ex.std : ex.std.map((v) => v + 2)) : null;
+    const speciesMax = () => {
+      if (!maxAlloc) return null;
+      const scale = rankMid(p.trans > 0 ? rankOf(maxAlloc) : ex.rank);
+      const [vit, str, tgh, dex] = maxAlloc.map((v) => (v + 2.5) * scale);
+      return derive100(vit, str, tgh, dex);
+    };
     // 骑乘（服务端 rideInfo）：不能骑 / 可以骑 / 可骑但还差的条件
     const ri = p.rideInfo ?? "";
     if (ri === "no") lines.push(["骑乘：这种宠物不能骑", FONT.GRAY]);
@@ -283,13 +312,12 @@ export class PetWindow {
     else if (ri.startsWith("need:")) { lines.push(["骑乘：可骑的宠物，还需要", FONT.YELLOW]); for (const c of ri.slice(5).split("、")) lines.push([`　· ${c}`, FONT.YELLOW]); }
     lines.push([`档次 ${ex.rank}　捕获 ${ex.getLevel} 级　编号 ${ex.enemyId}`, FONT.WHITE]);
     const bases = ["体", "腕", "耐", "敏"];
-    lines.push([`成长率 ${bases.map((n, i) => `${n}${ex.alloc[i] ?? 0}`).join(" ")}`, FONT.WHITE]);
-    if (ex.std.length === 4) lines.push([`标准　 ${bases.map((n, i) => `${n}${ex.std[i]}`).join(" ")}`, FONT.GRAY]);
-    if (ex.grow.length === 4) lines.push([`预计 ${four(ex.grow, f)}`, FONT.AQUA]);
-    if (ex.real.length === 4) {
-      const sum = (v: number[]) => v[0] + v[1] + v[2] + v[3] / 4; // 血大约是其他的 4 倍
-      lines.push([`实际 ${four(ex.real, f)}`, sum(ex.real) >= sum(ex.grow) ? FONT.GREEN : FONT.RED]);
-    } else lines.push(["实际 （捕获后还没升过级）", FONT.GRAY]);
+    lines.push([`档位 ${bases.map((n, i) => `${n}${ex.alloc[i] ?? 0}`).join(" ")}`, FONT.AQUA]);
+    if (maxAlloc) lines.push([`最高 ${bases.map((n, i) => `${n}${maxAlloc[i] ?? 0}`).join(" ")}`, FONT.YELLOW]);
+    if (ex.real.length === 4) lines.push([`成长 ${growText(ex.real)}`, FONT.AQUA]);
+    else if (ex.grow.length === 4) lines.push([`成长 ${growText(ex.grow)}`, FONT.GRAY]);
+    const cap = speciesMax();
+    if (cap) lines.push([`最高 ${growText(cap)}`, FONT.YELLOW]);
     if (ex.init.length === 4) lines.push([`1 级 ${four(ex.init, (v) => String(v))}`, FONT.WHITE]);
     lines.push([`抗性 ${["毒", "麻", "眠", "石", "醉", "乱"].map((n, i) => `${n}${ex.resist[i] ?? 0}`).join(" ")}`, FONT.WHITE]);
     lines.push([`会心 ${ex.critical}　反击 ${ex.counter}　稀有 ${ex.rare}`, FONT.WHITE]);
@@ -300,8 +328,8 @@ export class PetWindow {
       lines.push([`抗魔 ${el.map((n, i) => `${n}${ex.magic[4 + i]}`).join(" ")}`, FONT.YELLOW]);
     }
     const th = Math.ceil((lines.length * 21 + 50) / 48);
-    ui.window(x, y, 4, th, "pet-ext");
-    rects.push([x, y, x + 256, y + th * 48]);
+    ui.window(x, y, 5, th, "pet-ext");
+    rects.push([x, y, x + 320, y + th * 48]);
     ui.text(x + 18, y + 16, `${p.freeName || p.name}  LV${p.level}`, FONT.YELLOW);
     lines.forEach(([l, c], i) => ui.text(x + 18, y + 40 + i * 21, l, c));
   }

@@ -6,7 +6,7 @@
 // 清单上的"回"回传 "0"（服务端回选单），Esc 直接关掉。窗口座标照原版 800×600（_NEW_RESOMODE）。
 // 声望照 _NEW_MANOR_LAW 的客户端：有声望价的道具显示"声望Ｆ 价钱Ｓ"，声望不够标灰。
 
-import { FONT, Ui, measure } from "./ui.ts";
+import { FONT, Ui, VIEW_H, VIEW_W, measure } from "./ui.ts";
 import type { S2CShopWindow, ShopItem } from "./proto.gen.ts";
 
 const CG = {
@@ -73,7 +73,7 @@ export class Shop {
   draw(ui: Ui, esc: boolean) {
     const m = this.win;
     if (!m) return;
-    ui.hitBox(0, 0, 800, 600, "modal-block", false);
+    ui.hitBox(0, 0, VIEW_W, VIEW_H, "modal-block", false);
     if (esc) { this.close(); return; }
     switch (this.step) {
       case "menu": this.drawMenu(ui, m); break;
@@ -93,7 +93,7 @@ export class Shop {
 
   /** shopWindow1：4×3 格，店名、main_msg，买 / 卖 / 离开（回传 1 / 2 / 3） */
   private drawMenu(ui: Ui, m: S2CShopWindow) {
-    const w = 4, h = 3, x = (800 - w * 64) / 2, y = (600 - h * 48) / 2;
+    const w = 4, h = 3, x = (VIEW_W - w * 64) / 2, y = (600 - h * 48) / 2;
     ui.window(x, y, w, h);
     ui.text(x + (w * 64 - measure(m.title)) / 2, y + 12, m.title, FONT.WHITE);
     ui.text(x + (w * 64 - measure(m.msg)) / 2, y + 32, m.msg, FONT.WHITE);
@@ -104,7 +104,7 @@ export class Shop {
 
   /** shopWindow2（买）/ shopWindow7（卖）：432×428，每页 8 项，滑鼠停在某项上显示图与说明 */
   private drawList(ui: Ui, m: S2CShopWindow) {
-    const w = 432, h = 428, x = (800 - w) / 2, y = (600 - h) / 2;
+    const w = 432, h = 428, x = (VIEW_W - w) / 2, y = (600 - h) / 2;
     const gold = this.host.gold(), buy = m.mode === "buy", pool = m.mode === "pool", draw = m.mode === "draw";
     // 寄放：寄放格满了改显示 poolfull_msg；取回：道具栏满了改显示 itemfull_msg
     const blocked = pool ? m.rest <= 0 : draw ? this.host.freeSlots() <= 0 : false;
@@ -169,7 +169,7 @@ export class Shop {
 
   /** shopWindow3（买）/ shopWindow10（卖）：440×160 的个数窗口，▼▲ 调个数，ＯＫ / 取消 */
   private drawCount(ui: Ui, m: S2CShopWindow) {
-    const w = 440, h = 160, x = (800 - w) / 2, y = (600 - h) / 2;
+    const w = 440, h = 160, x = (VIEW_W - w) / 2, y = (600 - h) / 2;
     const it = m.items[this.sel], gold = this.host.gold(), buy = m.mode === "buy";
     ui.image(CG.ITEMSHOP_KOSU_WIN, x + w / 2, y + h / 2);
     if (buy && m.what) ui.text(x + (w - measure(m.what)) / 2, y + 20, m.what, FONT.WHITE);
@@ -194,7 +194,7 @@ export class Shop {
 
   /** shopWindow4 / shopWindow5：6×2 格，两行文字，是 / 否 */
   private drawAsk(ui: Ui, text: string, yes: () => void, no: () => void) {
-    const w = 6, h = 2, x = (800 - w * 64) / 2, y = (600 - h * 48) / 2;
+    const w = 6, h = 2, x = (VIEW_W - w * 64) / 2, y = (600 - h * 48) / 2;
     ui.window(x, y, w, h);
     split(text, 38, 2).forEach((l, i) => ui.text(x + 20, y + 20 + i * 20, l, FONT.WHITE));
     if (ui.button(CG.YES_BTN, x + 128, y + 72, "shop-yes")) yes();
@@ -203,7 +203,7 @@ export class Shop {
 
   /** shopWindow6 / shopWindow8：只有"是"，回到清单 */
   private drawOk(ui: Ui, text: string) {
-    const w = 6, h = 2, x = (800 - w * 64) / 2, y = (600 - h * 48) / 2;
+    const w = 6, h = 2, x = (VIEW_W - w * 64) / 2, y = (600 - h * 48) / 2;
     ui.window(x, y, w, h);
     split(text, 38, 2).forEach((l, i) => ui.text(x + 20, y + 20 + i * 20, l, FONT.WHITE));
     if (ui.button(CG.YES_BTN, x + 192, y + 72, "shop-yes")) this.step = "list";

@@ -1,0 +1,14 @@
+NPCCREATE
+# village pet pack seller
+
+{
+floorid=2000
+borncorner=70,67,70,67
+time=0
+createnum=1
+dir=6
+ignoreinvincible=1
+graphicname=100451
+name=ÈË¿Ú··×Ó
+enemy=npcgen_shop|file:genout/ss_2000_70_67
+}

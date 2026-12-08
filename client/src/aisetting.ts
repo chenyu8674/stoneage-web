@@ -8,7 +8,7 @@
 
 import type { InvItem, PetSkill } from "./proto.gen.ts";
 import { AUTO, TARGET_LABEL, defaultAi, loadAi, saveAi, type AiAction, type AiSettings, type AiTarget } from "./ai.ts";
-import { FONT, measure, type Ui } from "./ui.ts";
+import { FONT, VIEW_W, measure, type Ui } from "./ui.ts";
 
 export interface AiHost {
   ui: Ui;
@@ -23,7 +23,7 @@ export interface AiHost {
 }
 
 const W = 8, H = 9;                 // 512×432
-const X = (800 - W * 64) / 2, Y = 60;
+const X = (VIEW_W - W * 64) / 2, Y = 60;
 const INNER = W * 64 - 56;          // 文字可用的宽度
 const TABS = ["基本", "人物", "宠物", "其他"] as const;
 type Tab = typeof TABS[number];
@@ -78,6 +78,15 @@ export class AiWindow {
   show(name: string) { this.name = name; this.s = loadAi(name); this.open = true; }
   close() { this.open = false; }
   private save() { saveAi(this.name, this.s); }
+
+  /** 任务栏的自动抓宠和这个窗口是同一份设定。窗口开着时改的是当前这份，不会被重新读档盖掉。 */
+  private bind(name: string) {
+    if (!name || this.name === name) return;
+    this.name = name;
+    this.s = loadAi(name);
+  }
+  captureOn(name: string): boolean { this.bind(name); return this.s.capture; }
+  toggleCapture(name: string): boolean { this.bind(name); this.s.capture = !this.s.capture; this.save(); return this.s.capture; }
 
   frame(rects: [number, number, number, number][], esc: boolean) {
     if (!this.open) return;

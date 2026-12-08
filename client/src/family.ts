@@ -12,7 +12,7 @@
 
 import type { PetInfo, S2CFamilyStatus, S2CNpcWindow } from "./proto.gen.ts";
 import { findAction } from "./assets.ts";
-import { FONT, InputBox, measure, type Ui } from "./ui.ts";
+import { FONT, InputBox, VIEW_W, measure, type Ui } from "./ui.ts";
 
 const CG = {
   DETAIL_WIN: 26239, BANK_WIN: 26240, OK: 26093, EXIT: 26096, EXIT2: 26241, JOIN: 26243, CLOSE: 26042, CANCEL: 26050,
@@ -187,7 +187,7 @@ export class FamilyWindow {
 
   // ---------------- 画 ----------------
 
-  private x0(w = 571 / 64) { return Math.floor((800 - w * 64) / 2); }
+  private x0(w = 571 / 64) { return Math.floor((VIEW_W - w * 64) / 2); }
   private y0(h = 295 / 48) { return Math.floor((600 - h * 48) / 2); }
   private ownLeader() { return !!this.detail && this.detail.index === this.status.index && this.status.duty === DUTY.LEADER; }
 
@@ -563,7 +563,7 @@ export class FamilyWindow {
   }
 
   private drawBank(rects: [number, number, number, number][]) {
-    const ui = this.host.ui, x = Math.floor((800 - 270) / 2), y = Math.floor((600 - 160) / 2);
+    const ui = this.host.ui, x = Math.floor((VIEW_W - 270) / 2), y = Math.floor((600 - 160) / 2);
     if (this.host.walking()) { this.close(); return; }
     ui.image(CG.BANK_WIN, x + 135, y + 80, "fm-bank-bg", false, false);
     rects.push([x, y, x + 270, y + 160]);

@@ -138,3 +138,34 @@ func TestNpcArgAndWindows(t *testing.T) {
 	}
 	t.Logf("NPC 功能：%v", counts)
 }
+
+func TestEnemyExp(t *testing.T) {
+	plain := &EnemyTemp{}
+	byLevel := &Enemy{Exp: -1}
+	if EnemyExp(byLevel, plain, 100) != 1800 || EnemyExp(byLevel, plain, 101) != 1836 || EnemyExp(byLevel, plain, 140) != 3240 {
+		t.Fatalf("100 级以后应每级 +36：100=%d 101=%d 140=%d",
+			EnemyExp(byLevel, plain, 100), EnemyExp(byLevel, plain, 101), EnemyExp(byLevel, plain, 140))
+	}
+	if EnemyExp(byLevel, plain, 0) != 0 || EnemyExp(&Enemy{Exp: 0}, plain, 160) != 0 || EnemyExp(&Enemy{Exp: 2178}, plain, 105) != 2178 {
+		t.Fatal("无效等级、写死 0、写死正数应保持原值")
+	}
+	g := loadReal(t)
+	saw := 0
+	for _, en := range g.Battle.Enemies {
+		tp := g.Battle.Temps[en.TempNo]
+		if en.Exp != -1 || en.LvMax <= 100 || tp == nil {
+			continue
+		}
+		saw++
+		high := EnemyExp(en, tp, en.LvMax)
+		if high < 1 {
+			t.Fatalf("敌人 %d 等级 %d 经验是 0", en.ID, en.LvMax)
+		}
+		if en.LvMin > 100 && en.LvMax > en.LvMin && high <= EnemyExp(en, tp, en.LvMin) {
+			t.Fatalf("敌人 %d 高等级经验没有随等级增加", en.ID)
+		}
+	}
+	if saw == 0 {
+		t.Fatal("没有等级超过 100、经验为 -1 的敌人")
+	}
+}

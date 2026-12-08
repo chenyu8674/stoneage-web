@@ -1,0 +1,14 @@
+NPCCREATE
+# level warp
+
+{
+floorid=2000
+borncorner=68,62,68,62
+time=0
+createnum=1
+dir=4
+ignoreinvincible=1
+graphicname=16055
+name=Á·¼¶´«ËÍ
+enemy=npcgen_warpman|file:genout/levelwarp
+}

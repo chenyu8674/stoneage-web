@@ -94,6 +94,11 @@ func (w *World) quizReply(p, n *entity, win *npcWindow, button int, sel string) 
 			w.sendInventory(p)
 			w.saveProgress(p)
 		}
+		// 猜谜大师（出 100 题）：这个确认框点确定，就当作 100 题全部答对，直接结算。
+		if total, _ := data.ArgField(arg, "Quiznum"); data.Atoi(total) >= 100 {
+			w.quizFinish(p, n, &quizState{answer: data.Atoi(total)})
+			return
+		}
 		w.quizzes[p.id] = &quizState{npc: n.id, ansNo: -1}
 		w.quizNext(p, n)
 	case seqQuizMain:

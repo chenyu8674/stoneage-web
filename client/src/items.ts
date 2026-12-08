@@ -4,15 +4,19 @@
 //   道具栏 InitItem：x + 32 + 51n、y + 200 + 48k，每页 5×3，_NEW_ITEM_ 共 3 页（窗口左缘的书签切换；26047 / 26048 箭头是 _PET_ITEM 宠物道具栏用的）
 //   金钱 "%7d" 画在 (x + 192, y + 87)；鼠标停在道具上时名字画在 (x + 16, y + 331)，说明每行 28 个半角宽，从 y + 355 起每行 24
 // 操作：点一下拿起道具，再点一格放下（道具栏互换、拖到装备栏就是装备）；拿着道具点到窗口外问要不要丢掉；
-// 双击：回复道具直接使用、装备品直接装上、装备栏上的卸下；右键放下拿着的道具。
+// 道具栏右键仍是合成标记；按住 Ctrl 再右键直接丢掉，不再询问。双击：回复道具直接使用、装备品直接装上、装备栏上的卸下；拿着道具时右键放下。
 // 宠物页（_PET_ITEM，g_bPetItemWndFlag）：窗口左缘上面两个书签切换人物 / 宠物，宠物页的底图 26456 画在 (mx − 14, my)；
 //   7 格的位置是 InitItem 的宠物版本，每格先画能装 / 不能装的底图（nPetItemEquipBmpNumber，按 byShowPetItemBackground）；
 //   名字 (x + 148, y + 17)、最大 HP / 攻 / 防 / 敏 从 (x + 222, y + 40) 起；26047 / 26048 箭头在 (x + 188 / 236, y + 142) 换宠物（跳过骑着的）；
 //   宠物页没有咒术钮与金钱。拖到宠物身上或双击宠物装备就装上（lssproto_PetItemEquip_send，骑着的宠物"骑宠不可装装备！"）。
 
 import type { InvItem, PetInfo, PetSkill, S2CInventory } from "./proto.gen.ts";
-import { FONT, InputBox, boxColor, measure, wrapBytes, type Ui } from "./ui.ts";
+import { EDGE_X, FONT, InputBox, boxColor, measure, wrapBytes, type Ui } from "./ui.ts";
 import { ANIM, findAction } from "./assets.ts";
+
+// 右键仍是加工标记。按住 Ctrl 再右键直接丢掉，不再询问。
+let rightWithCtrl = false;
+addEventListener("mousedown", (e) => { if (e.button === 2) rightWithCtrl = e.ctrlKey; }, true);
 
 // 宠物的地图技能（加工等，menu.cpp 的 mixFlag）：右键点道具栏标记，再到宠物窗口的技能页点技能。
 //   标记（第一个决定种类，之后的要同种）：料理（flg 4）要有"料理"、金属 / 宝石（8 / 16）要有"镶宝石"（精工）、耐久不满（32）要有"修复"，
@@ -83,7 +87,8 @@ export interface ItemHost {
   partyMembers(): { slot: number; name: string }[]; // 队友（不含自己），对象编号是 6 + 队伍格位
   move(from: number, to: number): void;
   use(slot: number, target: number): void; // lssproto_ID_send：target 0 自己、1..5 第几只宠物
-  drop(slot: number, name: string): void; // 由主程序弹确认框
+  drop(slot: number, name: string): void; // 由主程序弹确认框（拿着道具点到窗口外）
+  dropNow(slot: number): void;             // Ctrl+右键：不询问，直接丢掉
   magicUse(slot: number, target: number): void; // lssproto_MU_send：target 0 自己、1..5 第几只宠物
   dropGold(amount: number): void;               // lssproto_DG_send
   petList(): PetInfo[];                         // 宠物栏（宠物页、加工要的技能）
@@ -115,7 +120,7 @@ export class ItemWindow {
   private jigsaw = -1;                     // JigsawIdx：打开着的拼图底板格位（-1 没开）
   private lastClick = { slot: -1, at: 0 };
   private host: ItemHost;
-  readonly wx = 525;
+  readonly wx = 525 + EDGE_X;
   readonly wy = 4;
 
   constructor(host: ItemHost) { this.host = host; }
@@ -268,7 +273,12 @@ export class ItemWindow {
       const mixing = this.anim?.carried.has(s) || (this.anim && this.anim.state !== "move" && this.anim.state !== "end" && this.mix.has(s));
       if (it && s !== this.held && !mixing) ui.image(it.image, x, y);
       if (it && this.mix.has(s) && !mixing) ui.text(x - 17, y, MIX_LABEL[this.mix.get(s)!], FONT.WHITE);
-      if (on && ui.mouse.rightClicked && it && s >= EQUIP_SLOTS && this.held < 0) this.toggleMix(s, it);
+      if (it && it.name === "不明道具" && s !== this.held && !mixing) ui.text(x - 14, y - 7, "不明", FONT.RED);
+      if (on && ui.mouse.rightClicked && it && this.held < 0 && !this.anim) {
+        const unknown = it.name === "不明道具";
+        if (rightWithCtrl && (s >= EQUIP_SLOTS || unknown)) this.host.dropNow(s);
+        else if (s >= EQUIP_SLOTS && !unknown) this.toggleMix(s, it);
+      }
       if (it && it.pile > 1) ui.text(x + 10, y, String(it.pile), FONT.WHITE);
       if (on) {
         ui.box(x - 24, y - 24, x + 26, y + 23, boxColor(), false); // MakeHitBox(defX - 24, defY - 24, defX + 26, defY + 23)
@@ -278,19 +288,18 @@ export class ItemWindow {
       }
       if (ui.clicked(id)) this.click(s, it);
     }
-    // 翻页（_NEW_ITEM_）：窗口左缘的三个书签，原版图 55113+i（当前页，画在 513）/ 55110+i（画在 518），
-    // 热区 (508, 160 + 56i)–(528, 157 + 56i + 60)；拿着道具移到书签上也会翻页。导出的资源里没有这几张图，画成木牌（drawTab）。
-    // 木牌画在 2D 覆盖层上（会盖住 WebGL 的图），所以只画在底图左缘书签条（wx − 19 .. wx）的范围里，不压到窗口的边框；
-    // 当前页用亮的石面与往左凸出 1 像素表示
-    const sx1 = this.wx - 19, sx2 = this.wx - 1;
+    // 翻页（_NEW_ITEM_）：三页横排在窗口下沿外面。原版图不在这套资源里，画成木牌（drawTab）。
+    // 当前页石面较亮。拿着道具移到书签上也会翻页。
+    const tabW = 78, tabGap = 8, tabH = 22, tabX = wx + 10, tabY = 446;
     for (let i = 0; i < 3; i++) {
-      const id = `inv-page${i}`, cur = i === this.page, y1 = 160 + i * 56, y2 = 157 + i * 56 + 54;
-      const on = ui.hitBox(sx1, y1, sx2, y2, id, false);
-      this.drawTab(cur ? sx1 - 1 : sx1 + 1, y1, sx2, y2, cur, i);
-      if (on) ui.box(sx1, y1, sx2, y2, boxColor(), false); // MakeHitBox 的闪烁框
+      const id = `inv-page${i}`, cur = i === this.page;
+      const x1 = tabX + i * (tabW + tabGap), x2 = x1 + tabW, y2 = tabY + tabH;
+      const on = ui.hitBox(x1, tabY, x2, y2, id, false);
+      this.drawTab(x1, tabY, x2, y2, cur, i);
+      if (on) ui.box(x1, tabY, x2, y2, boxColor(), false);
       if (on && (ui.clicked(id) || this.held >= 0)) this.page = i;
     }
-    rects.push([sx1 - 1, 160, sx2, 157 + 2 * 56 + 54]);
+    rects.push([tabX, tabY, tabX + 3 * tabW + 2 * tabGap, tabY + tabH]);
     if (ui.image(CG.CLOSE_BTN, wx + 135, wy + 422, "inv-close") && ui.clicked("inv-close")) { this.open = false; this.held = -1; this.closeGoldInput(); }
     if (!this.petPage) {
       this.goldFrame(wx, wy);
@@ -468,7 +477,7 @@ export class ItemWindow {
    * 对自己的咒术点了就用；对别人的（MAGIC_TARGET_OTHER）记下来，再从选对象的窗口挑人（原版是从状态窗口的名单挑，这里用道具的选对象窗口）。
    */
   private magicFrame(rects: [number, number, number, number][]) {
-    const ui = this.host.ui, x = 524, y = 4, mx = x + 136, my = y + 140;
+    const ui = this.host.ui, x = 524 + EDGE_X, y = 4, mx = x + 136, my = y + 140;
     ui.hitBox(x, y, x + 272, y + 280, "jujutu-wnd", false);
     rects.push([x, y, x + 272, y + 280]);
     ui.image(CG.JUJUTU_WND, mx, my + 10);
@@ -498,7 +507,7 @@ export class ItemWindow {
 
   /** 选对象的窗口（itemWndNo 2）：MakeWindowDisp(368, 4, 192, 304) 平移到 (528, 4)；自己与宠物的名字从 (x + 25, y + 30) 起每行 23；回上一页在 (mx, y + 287) */
   private selectFrame(rects: [number, number, number, number][]) {
-    const ui = this.host.ui, x = 528, y = 4, mx = x + 96, my = y + 152;
+    const ui = this.host.ui, x = 528 + EDGE_X, y = 4, mx = x + 96, my = y + 152;
     ui.hitBox(x, y, x + 192, y + 304, "select-wnd", false);
     rects.push([x, y, x + 192, y + 304]);
     ui.image(CG.SELECT_WND, mx, my);
@@ -525,7 +534,7 @@ export class ItemWindow {
 
   /**
    * 书签：原版的图（55110..55115）不在这套资源里，照道具窗口的石框画：黑边、灰石面带深浅斑点、左上亮右下暗的斜边，
-   * 刻在石头上的深色字（壹 / 贰 / 叁）；目前这一页的石面较亮、伸进窗口里与石框连在一起，其他两页较暗、缩在外面。
+   * 刻在石头上的深色字（壹 / 贰 / 叁）；目前这一页的石面较亮，其他两页较暗。
    */
   private drawTab(x1: number, y1: number, x2: number, y2: number, cur: boolean, i: number, label = ["壹", "贰", "叁"][i]) {
     const ui = this.host.ui;
@@ -617,7 +626,7 @@ export class ItemWindow {
     }
     wrap(it.memo.trim(), FONT.WHITE);
     if (it.params) wrap(`实际 ${it.params}`, FONT.AQUA);
-    lines.slice(0, 2).forEach(([l, c], i) => ui.text(wx + 16, wy + 355 + i * 24, l, c)); // 第 3 行会压到"关闭"钮
+    lines.slice(0, 2).forEach(([l, c], i) => ui.text(wx + 16, wy + 355 + i * 24, l, c)); // 第 3 行会压到关闭钮
     if (lines.length > 2) {
       // 窗口里只放得下 2 行：超过时在道具窗口左边另开一个原版样式的窗口列出全部说明
       const tw = 4, th = Math.max(2, Math.ceil((lines.length * 22 + 44) / 48));
@@ -628,8 +637,10 @@ export class ItemWindow {
       lines.forEach(([l, c], i) => ui.text(px + 20, py + 40 + i * 22, l, c));
       ui.text(wx + 244, wy + 355 + 24, "…", FONT.YELLOW);
     }
-    if (pe >= 0) ui.bottomLine = this.petPage ? "双击装到宠物身上，也可以拖到宠物的装备栏。" : "双击切到宠物装备栏。";
-    else if (it.equip >= 0 || it.usable) ui.bottomLine = it.usable ? "双击使用。" : "双击装备，也可以拖到装备栏。";
+    const dropHint = it.slot >= EQUIP_SLOTS || it.name === "不明道具" ? "Ctrl+右键丢掉。" : "";
+    if (pe >= 0) ui.bottomLine = (this.petPage ? "双击装到宠物身上，也可以拖到宠物的装备栏。" : "双击切到宠物装备栏。") + dropHint;
+    else if (it.equip >= 0 || it.usable) ui.bottomLine = (it.usable ? "双击使用。" : "双击装备，也可以拖到装备栏。") + dropHint;
+    else if (dropHint) ui.bottomLine = dropHint;
   }
 }
 

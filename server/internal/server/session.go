@@ -510,6 +510,8 @@ func (s *session) handleWorld(m proto.Message) {
 		w.GmListReq(id, m.Kind)
 	case *proto.QuestReq:
 		w.QuestReq(id)
+	case *proto.QuestWarp:
+		w.QuestWarp(id, m.Hint)
 	case *proto.GmCommand:
 		w.GmCommand(id, m.Text)
 	case *proto.ReturnHome:

@@ -163,8 +163,10 @@ func TestPetTransmigration(t *testing.T) {
 	c, cl := besideNPC(t, w, db, "pettrans", n)
 	id := int(c.ID)
 	marefia := enemyPet(t, w, 1479, 79, c.ID)
+	marefia.Alloc = [4]int{19, 29, 39, 50}                    // 对应 −2、−1、0、+2
 	target := enemyPet(t, w, petEnemy(t, g, 2).ID, 100, c.ID) // 乌力乌力
 	target.Alloc = [4]int{22, 23, 11, 23}
+	rank := target.Rank
 	slot := -1
 	w.Do(func() {
 		p := w.players[id]
@@ -192,19 +194,27 @@ func TestPetTransmigration(t *testing.T) {
 	w.NpcWindowReply(id, n.id, win.Seq, BtnYes, "")
 	transWin(t, cl, "宠物转生成功了")
 
-	total1 := 0
-	for _, a := range marefia.Alloc {
-		total1 += max(1, a)
+	pa := [4]int{22, 23, 11, 23}
+	total1, total2 := 0, 0
+	for i := range marefia.Alloc {
+		total1 += max(1, marefia.Alloc[i])
+		total2 += max(1, pa[i])
 	}
-	want := petTransAns(min(150, total1), 79, 100, target.Rank, 0) // 乌力乌力的成长 22+23+11+23 = 79
+	total1 = min(150, total1)
+	a := petTransAns(total1, total2, 100, rank, 0)
+	den := total1 + total2*4
+	var want [4]int
+	for i := range want {
+		want[i] = max(0, a*(max(1, marefia.Alloc[i])+pa[i]*4)/den+marefiaTransDelta(marefia.Alloc[i]))
+	}
 	w.Do(func() {
 		p := w.players[id]
 		pet := p.pets.Pets[slot]
 		if pet == nil || pet.Level != 1 || pet.Trans != 1 || pet.Exp != 0 || pet.Slot != 7 {
 			t.Fatalf("宠物应变回 1 级、转生 1 次、技能栏 7：%+v", pet)
 		}
-		if sum := pet.Alloc[0] + pet.Alloc[1] + pet.Alloc[2] + pet.Alloc[3]; sum < want-12 || sum > want+8 {
-			t.Errorf("新的成长总和应约为 %d（各项 −2..+2、整数除法）：%v", want, pet.Alloc)
+		if pet.Alloc != want {
+			t.Fatalf("档位应按玛蕾菲雅档固定加减：得到 %v，应为 %v", pet.Alloc, want)
 		}
 		for _, q := range p.pets.Pets {
 			if q != nil && q.TempNo == transPetRebel {
@@ -215,6 +225,32 @@ func TestPetTransmigration(t *testing.T) {
 			t.Errorf("灵石应收走、设进行中的 71：%+v %q", p.inv[data.EquipSlots], p.char.NowEvents)
 		}
 	})
+}
+
+func TestPetTransCap(t *testing.T) {
+	base := [4]int{27, 47, 29, 44} // 史卡皮顿满档：模板 +2
+	if petTransCap(base, 0, 0) != base {
+		t.Fatal("0 转应保持满档")
+	}
+	if got := petTransCap(base, 0, 1); got != [4]int{34, 50, 35, 47} {
+		t.Fatalf("1 转最高档位：%v", got)
+	}
+	if got := petTransCap(base, 0, 2); got != [4]int{42, 56, 43, 53} {
+		t.Fatalf("2 转最高档位：%v", got)
+	}
+}
+
+func TestMarefiaTransDelta(t *testing.T) {
+	cases := []struct {
+		v, want int
+	}{
+		{0, -2}, {19, -2}, {20, -1}, {29, -1}, {30, 0}, {39, 0}, {40, 1}, {49, 1}, {50, 2}, {51, 2},
+	}
+	for _, c := range cases {
+		if got := marefiaTransDelta(c.v); got != c.want {
+			t.Errorf("玛蕾菲雅 %d 应 %+d，得到 %+d", c.v, c.want, got)
+		}
+	}
 }
 
 // GM /tensei：不看任务与宠物条件，照精灵王的算法转生（要 80 级以上）。
@@ -252,7 +288,7 @@ func TestGMTensei(t *testing.T) {
 
 // 任务面板的转生提示（jobdaily_h5.txt 9101 / 9102）：80 级起，四个洞窟没做齐列"转生的条件"，做齐了列"漆黑洞窟·找精灵王转生"；6 转之后都不列。
 func TestTransQuestHints(t *testing.T) {
-	w, db, _ := setup(t)
+	w, db, g := setup(t)
 	n := transNPC(t, w)
 	c, _ := besideNPC(t, w, db, "hint", n)
 	id := int(c.ID)
@@ -282,9 +318,30 @@ func TestTransQuestHints(t *testing.T) {
 		p.setEventDone(42)
 		p.setEventDone(46)
 	})
-	if q := ids(); q[9101].ID != 0 || q[9102].State != "进行中" || !strings.Contains(q[9102].Hint, "守门人") {
-		t.Fatalf("四个洞窟做齐应列找精灵王：%v", q)
+	catch := ""
+	if f := g.Floors[32006]; f != nil {
+		catch = f.Name
 	}
+	q := ids()
+	if q[9101].ID != 0 || q[9102].State != "进行中" || !strings.Contains(q[9102].Hint, "守门人") || !strings.Contains(q[9102].Hint, "帖拉所伊朵（") || !strings.Contains(q[9102].Hint, "大地的守护兽（"+catch+"）") {
+		t.Fatalf("四个洞窟做齐应列找精灵王，并带到地下 6 楼抓守护兽：%v", q)
+	}
+	for _, bad := range []string{"琉璃", "碧青", "深红", "玄黄"} {
+		if strings.Contains(q[9102].Hint, bad) {
+			t.Fatalf("守护兽不应指到四大洞窟：%s", q[9102].Hint)
+		}
+	}
+	w.Do(func() {
+		for _, name := range []string{"大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽"} {
+			fl, x, y, _, _, ok := w.questWarpDest(name + "（" + catch + "）")
+			if !ok || fl != 32006 {
+				t.Fatalf("%s 应传到 32006：%d", name, fl)
+			}
+			if _, warp := g.WarpAt(fl, x, y); warp || !g.Tiles.Walkable(g.Floors[fl], x, y) {
+				t.Fatalf("%s 的落点不能是传送点或不能走：(%d,%d)", name, x, y)
+			}
+		}
+	})
 	w.Do(func() { w.players[id].char.Trans = 6 })
 	if q := ids(); q[9101].ID != 0 || q[9102].ID != 0 {
 		t.Fatalf("6 转之后不应再列：%v", q)

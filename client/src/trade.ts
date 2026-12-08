@@ -6,7 +6,7 @@
 // 没做的：查看对方的窗口（CG_TRADE_VIEWWND，这里对方放的直接列在上面）、交易对话气泡（_TRADETALKWND）。交易中头上有〔交易中〕（ObjMark.trade）。
 
 import type { InvItem, PetInfo } from "./proto.gen.ts";
-import { FONT, InputBox, boxColor, type Ui } from "./ui.ts";
+import { FONT, InputBox, VIEW_W, boxColor, type Ui } from "./ui.ts";
 import { ANIM, findAction } from "./assets.ts";
 
 const CG = {
@@ -50,7 +50,7 @@ export class TradeWindow {
 
   constructor(host: TradeHost) { this.host = host; }
 
-  private get x() { return (800 - W) / 2; }
+  private get x() { return (VIEW_W - W) / 2; }
   private get y() { return (600 - H) / 2; }
 
   /** TD C|fd|name|1：打开 */

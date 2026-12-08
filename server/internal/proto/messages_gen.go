@@ -622,6 +622,12 @@ type QuestReq struct {
 
 func (*QuestReq) MsgType() string { return "QuestReq" }
 
+type QuestWarp struct {
+	Hint string `json:"hint,omitempty"`
+}
+
+func (*QuestWarp) MsgType() string { return "QuestWarp" }
+
 type GmDetailReq struct {
 	Kind string `json:"kind,omitempty"`
 	ID   int    `json:"id,omitempty"`
@@ -1265,6 +1271,8 @@ func DecodeClient(data []byte) (Message, error) {
 		m = &GmListReq{}
 	case "QuestReq":
 		m = &QuestReq{}
+	case "QuestWarp":
+		m = &QuestWarp{}
 	case "GmDetailReq":
 		m = &GmDetailReq{}
 	case "Logout":

@@ -2,6 +2,7 @@ package world
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"sa/server/internal/battle"
@@ -97,7 +98,10 @@ func (w *World) GmDetailReq(charID int, kind string, id int) {
 			}
 			add("等级 %d~%d　%s", en.LvMin, en.LvMax, capt)
 			add("属性 地%d 水%d 火%d 风%d", t.Attr[0]/10, t.Attr[1]/10, t.Attr[2]/10, t.Attr[3]/10)
-			add("成长率 体%d 腕%d 耐%d 敏%d　档次 %d", t.Base[0], t.Base[1], t.Base[2], t.Base[3], data.EnemyRank(t))
+			rank := data.EnemyRank(t)
+			add("档次 %d", rank)
+			add("档位 体%d 腕%d 耐%d 敏%d", t.Base[0]+2, t.Base[1]+2, t.Base[2]+2, t.Base[3]+2)
+			add("成长 %s", petMaxGrowText(t.Base, rank))
 			k := float64(t.InitNum)
 			lv1 := battle.Derive(k*(float64(t.Base[0])+2.5), k*(float64(t.Base[1])+2.5), k*(float64(t.Base[2])+2.5), k*(float64(t.Base[3])+2.5))
 			add("1 级约 攻%d 防%d 敏%d 血%d", lv1.Atk, lv1.Def, lv1.Quick, lv1.HP)
@@ -171,4 +175,21 @@ func (w *World) GmDetailReq(charID int, kind string, id int) {
 		}
 		e.client.Send(out)
 	})
+}
+
+// petMaxGrowText 是宠物详情里「最高」那一行每级成长：四项按标准 +2，每级的 10 点随机和档次倍率用平均值。
+// 数字顺序是血、攻、防、敏，括号里是攻加防加敏。数值是 ×100 的整数，血显示一位小数，其余两位。
+func petMaxGrowText(base [4]int, rank int) string {
+	if rank < 0 || rank > 5 {
+		rank = 0
+	}
+	scale := float64(rankRand[rank][0]+rankRand[rank][1]) / 2 * 0.01
+	var per [4]float64
+	for k := range per {
+		per[k] = (float64(base[k]) + 2 + 2.5) * scale
+	}
+	g := derive100(per) // 攻、防、敏、血
+	dec := func(n, prec int) string { return strconv.FormatFloat(float64(n)/100, 'f', prec, 64) }
+	sum := float64(g[0]+g[1]+g[2]) / 100
+	return fmt.Sprintf("%s %s %s %s (%.2f)", dec(g[3], 1), dec(g[0], 2), dec(g[1], 2), dec(g[2], 2), sum)
 }

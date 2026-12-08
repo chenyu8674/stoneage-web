@@ -29,7 +29,10 @@ func TestRideTiger(t *testing.T) {
 	if m, _ := find[*proto.ChatMsg](cl.take()); m == nil || !strings.Contains(m.Text, "忠小于100") {
 		t.Fatalf("忠诚度不够应拒绝：%+v", m)
 	}
-	w.Do(func() { w.players[id].pets.Pets[slot].VariableAI = 100 * 100 })
+	w.Do(func() {
+		w.players[id].pets.Pets[slot].VariableAI = 100 * 100
+		w.players[id].pets.Pets[slot].Trans = 2
+	})
 	w.PetRide(id, slot)
 	msgs := cl.take()
 	p, _ := find[*proto.Pets](msgs)

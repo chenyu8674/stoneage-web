@@ -348,13 +348,26 @@ func (d *BattleData) NextLevelExp(level int) int {
 	return d.LevelExp[level]
 }
 
-// enemyBaseExp 是 gmsv/include/enemyexptbl.h 的 enemybaseexptbl（按等级 1 起）。
+// enemyBaseExp 是 gmsv/include/enemyexptbl.h 的 enemybaseexptbl（按等级 1 起，写到 100 级）。
 var enemyBaseExp = []int{
 	1, 2, 3, 4, 5, 6, 9, 12, 15, 18, 22, 26, 30, 35, 40, 46, 52, 58, 65, 72,
 	79, 87, 95, 104, 113, 122, 131, 141, 151, 162, 173, 184, 196, 208, 220, 233, 246, 260, 274, 288,
 	303, 318, 333, 348, 365, 381, 398, 415, 432, 450, 468, 486, 506, 525, 545, 564, 585, 606, 627, 648,
 	670, 692, 714, 737, 760, 784, 808, 832, 857, 882, 907, 933, 959, 956, 1012, 1040, 1067, 1095, 1123, 1152,
 	1181, 1210, 1240, 1270, 1300, 1331, 1362, 1394, 1426, 1458, 1490, 1524, 1557, 1590, 1625, 1659, 1694, 1729, 1764, 1800,
+}
+
+// enemyBaseAt 是这一级的基础经验。100 级以后每级加 36，接在 1800 后面。
+// 旧包按等级段中点写进 enemy1.txt 的固定经验，就是这条线算出来的。
+func enemyBaseAt(level int) (int, bool) {
+	if level < 1 {
+		return 0, false
+	}
+	if level <= len(enemyBaseExp) {
+		return enemyBaseExp[level-1], true
+	}
+	last := enemyBaseExp[len(enemyBaseExp)-1]
+	return last + 36*(level-len(enemyBaseExp)), true
 }
 
 // EnemyRank 是 ENEMY_getRank：四项成长率之和对应的档次 0..5。
@@ -369,18 +382,20 @@ func EnemyRank(t *EnemyTemp) int {
 }
 
 // EnemyExp 是 ENEMY_getExp：基础经验 + (档次加成 + 特性加成) × 等级。
+// 经验列不是 -1 时用写死的数，包括写死的 0。-1 按实际等级计算，100 级以后也算。
 func EnemyExp(e *Enemy, t *EnemyTemp, level int) int {
 	if e.Exp != -1 {
 		return e.Exp
 	}
-	if level < 1 || level > len(enemyBaseExp) {
+	base, ok := enemyBaseAt(level)
+	if !ok {
 		return 0
 	}
 	rank := []float64{2.5, 2.0, 1.5, 1.0, 0.5, 0.0}[EnemyRank(t)]
 	pos := func(v int) int { return max(0, v) }
 	alpha := float64(pos(t.Critical)+pos(t.Counter)+pos(t.Get)+pos(t.Status[0])+pos(t.Status[1])+
 		pos(t.Status[2])+pos(t.Status[3])+pos(t.Status[4])+pos(t.Status[5]))/100.0 + float64(pos(t.Rare))
-	ret := int(float64(enemyBaseExp[level-1]) + (rank+alpha)*float64(level))
+	ret := int(float64(base) + (rank+alpha)*float64(level))
 	return max(1, ret)
 }
 

@@ -7,7 +7,7 @@ import { Connection, trafficRates } from "./net.ts";
 import { Field, MIND_KEEP, MOVE, dirTo, type Label } from "./field.ts";
 import { Renderer } from "./renderer.ts";
 import { LineScreen, CharSelectScreen, LoginScreen, type App, type Screen, CG } from "./screens.ts";
-import { FONT, FONT_FAMILY, FONT_SIZE, InputBox, Mouse, Ui, drawOverlay, fitOverlay, fitView, measure } from "./ui.ts";
+import { FONT, FONT_FAMILY, FONT_SIZE, InputBox, MID_X, Mouse, Ui, VIEW_H, VIEW_W, drawOverlay, fitOverlay, fitView, measure } from "./ui.ts";
 import { FONT_PAL, Menus, saveSettings, settings } from "./menus.ts";
 import { ACTION_KEYS } from "./actions.ts";
 import { ETC, FieldPanel } from "./fieldpanel.ts";
@@ -15,6 +15,8 @@ import { BattleScreen } from "./battle.ts";
 import { Shop } from "./shop.ts";
 import { PetSkillShop, drawPetSelect } from "./petshop.ts";
 import { loadAi } from "./ai.ts";
+import { PET_WARPS } from "./petwarps.ts";
+import { LEVEL_WARPS } from "./levelwarps.ts";
 import { AiMemory } from "./aismart.ts";
 import type { AddressEntry, CharSummary, GmEntry, GmItem, PartyMember, QuestEntry, S2CBattleEnd, S2CFamilyStatus, S2CGmDetail, S2CInventory, S2CNpcWindow, S2CPets, S2CStatus, ServerGroup } from "./proto.gen.ts";
 
@@ -80,7 +82,8 @@ function updatePalette(now: number, floorPalette: number) {
 // 模态窗口：commonMsgWin（宽度随文字、居中、黄色ＯＫ）与 commonYesNoWindow
 
 type Modal = { kind: "msg"; lines: string[]; then?: () => void } | { kind: "yesno"; text: string; then: (yes: boolean) => void }
-  | { kind: "npc"; win: S2CNpcWindow; lines: string[] } | { kind: "shop" } | { kind: "petskill" };
+  | { kind: "npc"; win: S2CNpcWindow; lines: string[] } | { kind: "shop" } | { kind: "petskill" }
+  | { kind: "warplist"; page: number; list: { label: string; word: string }[]; title: string };
 let modal: Modal | null = null;
 
 // 道具店（shop.ts）：回传照 NPC 窗口的 NpcWindowReply，data 是原版的字串
@@ -107,21 +110,51 @@ function wrap(text: string, max = 36): string[] {
   return out;
 }
 
+/** 抓宠传送的目的地菜单。屏幕上是带成长的全称，点下去用附近聊天说出暗语。 */
+function drawWarpList() {
+  if (modal?.kind !== "warplist") return;
+  const list = modal.list;
+  const title = modal.title;
+  const W = 12, H = 8, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
+  const cols = 2, rows = 12, per = cols * rows, colW = 370;
+  const pages = Math.max(1, Math.ceil(list.length / per));
+  modal.page = Math.max(0, Math.min(pages - 1, modal.page));
+  ui.window(x, y, W, H, "npc-win");
+  ui.text(x + 28, y + 18, title, FONT.YELLOW);
+  const slice = list.slice(modal.page * per, modal.page * per + per);
+  slice.forEach((item, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    const tx = x + 28 + col * colW, ty = y + 48 + row * 22;
+    if (ui.text(tx, ty, item.label, FONT.WHITE, `warp-go${i}`)) {
+      modal = null;
+      app.net?.send({ t: "Chat", channel: "near", text: item.word, color: settings.chatColor, area: Math.max(3, settings.voice || 3) });
+    }
+  });
+  if (modal?.kind !== "warplist") return;
+  const by = y + H * 48 - 36;
+  if (modal.page > 0 && ui.text(x + 28, by, "上一页", FONT.YELLOW, "warp-prev")) modal.page--;
+  if (modal?.kind === "warplist") ui.text(x + 340, by, `${modal.page + 1} / ${pages}`, FONT.WHITE);
+  if (modal?.kind === "warplist" && modal.page < pages - 1 && ui.text(x + 620, by, "下一页", FONT.YELLOW, "warp-next")) modal.page++;
+  if (keyPressed.has("Escape") && modal?.kind === "warplist") modal = null;
+}
+
 function drawModal() {
   // 输入框是 DOM 元素：窗口关掉（或换成别的窗口）就拿掉
   if (npcInput && !(modal?.kind === "npc" && (modal.win.kind === "wideinput" || modal.win.kind === "input"))) { npcInput.remove(); npcInput = null; }
   if (!modal) return;
-  ui.hitBox(0, 0, 800, 600, "modal-block", false); // 挡住下面画面的点击
+  ui.hitBox(0, 0, VIEW_W, VIEW_H, "modal-block", false); // 挡住下面画面的点击
   if (modal.kind === "msg") {
     const width = Math.max(...modal.lines.map((l) => measure(l)), measure("ＯＫ"));
     const w = Math.floor(width / 64) + 2, h = Math.max(2, Math.ceil((modal.lines.length * 30 + 40) / 48));
-    const x = Math.floor((800 - w * 64) / 2), y = Math.floor((600 - h * 48) / 2);
+    const x = Math.floor((VIEW_W - w * 64) / 2), y = Math.floor((600 - h * 48) / 2);
     ui.window(x, y, w, h);
     modal.lines.forEach((l, j) => ui.text(x + (w * 64 - measure(l)) / 2, y + j * 30 + 30, l, FONT.WHITE));
     const okY = y + modal.lines.length * 30 + 26;
     if (ui.textButton(x + (w * 64 - measure("ＯＫ")) / 2, okY, "ＯＫ", FONT.YELLOW, "modal-ok") || keyPressed.has("Enter")) {
       const then = modal.then; modal = null; then?.();
     }
+  } else if (modal.kind === "warplist") {
+    drawWarpList();
   } else if (modal.kind === "npc") {
     drawNpcWindow(modal.win, modal.lines);
   } else if (modal.kind === "shop") {
@@ -133,9 +166,9 @@ function drawModal() {
       (data) => app.net?.send({ t: "NpcWindowReply", id: w.id, seq: w.seq, button: 0, data }));
     if (!petSkillShop.open) modal = null;
   } else {
-    ui.image(CG.COMMON_WIN_YORO, 400, 300);
-    ui.text(400 - measure(modal.text) / 2, 260, modal.text, FONT.WHITE);
-    const yes = ui.button(CG.COMMON_YES_BTN, 400, 300, "modal-yes"), no = ui.button(CG.COMMON_NO_BTN, 400, 300, "modal-no");
+    ui.image(CG.COMMON_WIN_YORO, VIEW_W / 2, 300);
+    ui.text(VIEW_W / 2 - measure(modal.text) / 2, 260, modal.text, FONT.WHITE);
+    const yes = ui.button(CG.COMMON_YES_BTN, VIEW_W / 2, 300, "modal-yes"), no = ui.button(CG.COMMON_NO_BTN, VIEW_W / 2, 300, "modal-no");
     if (yes || no) { const then = modal.then; modal = null; then(yes); }
   }
 }
@@ -168,7 +201,7 @@ function npcWindowLines(text: string, maxBytes = 40): string[] {
 let npcInput: InputBox | null = null;
 function drawInputWindow(win: S2CNpcWindow, text: string) {
   const wide = win.kind === "wideinput";
-  const W = wide ? 9 : 7, H = wide ? 9 : 5, len = wide ? 58 : 40, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+  const W = wide ? 9 : 7, H = wide ? 9 : 5, len = wide ? 58 : 40, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
   const total = Math.floor((H * 48 - 56) / 20), step = Math.floor((H * 48 - 56) / total), top = (H * 48 - total * 20) / 2;
   const tx = x + (W * 64 - len * 9) / 2, lineY = (i: number) => y + step * i + top;
   ui.window(x, y, W, H, "npc-win");
@@ -195,7 +228,7 @@ function drawInputWindow(win: S2CNpcWindow, text: string) {
 
 /** WIDEMESSAGE（9×9 格、每行 58 个半角宽，强者表）：文字从上往下，最后一行放按钮 */
 function drawWideWindow(win: S2CNpcWindow) {
-  const W = 9, H = 9, len = 58, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+  const W = 9, H = 9, len = 58, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
   const total = Math.floor((H * 48 - 56) / 20), top = (H * 48 - total * 20) / 2, tx = x + (W * 64 - len * 9) / 2;
   ui.window(x, y, W, H, "npc-win");
   npcWindowLines(win.text, len).slice(0, total - 1).forEach((l, i) => { if (l) ui.text(tx, y + top + 20 * i, l, FONT.WHITE); });
@@ -217,7 +250,7 @@ function drawNpcWindow(win: S2CNpcWindow, lines: string[]) {
     }, keyPressed.has("Escape"));
     return;
   }
-  const W = 7, H = 5, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+  const W = 7, H = 5, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
   ui.window(x, y, W, H, "npc-win");
   const reply = (button: number, data = "") => { modal = null; app.net?.send({ t: "NpcWindowReply", id: win.id, seq: win.seq, button, data }); };
   let start = 1, body = lines;
@@ -325,6 +358,10 @@ const app: App = {
     // 战斗：遇敌时切到战斗画面，打完回到原来的地图画面
     c.on("BattleStart", (m) => {
       if (!(screen instanceof FieldScreen) || !field) return;
+      if (!m.watch) {
+        const foes = (m.fighters ?? []).filter((f) => f.slot >= 10).sort((a, b) => a.slot - b.slot);
+        if (foes.length) chat("遭遇：" + foes.map((f) => `[${f.name}：Lv${f.level}]`).join(" "), FONT.YELLOW);
+      }
       const back = screen;
       field.target = null;
       // 快速战斗：留在地图画面、音乐不换，BattleScreen 只在背后跑（quickFrame）
@@ -348,7 +385,6 @@ const app: App = {
         chat,
         auto: () => settings.autoBattle || quick,
         quick: () => quick,
-    names: () => settings.names,
         aiSettings: () => loadAi(selfStatus?.name ?? ""),
         aiMemory: () => aiMemory(selfStatus?.name ?? ""),
         myAtk: () => selfStatus?.atk ?? 10,
@@ -398,6 +434,14 @@ const app: App = {
     });
     c.on("ShopWindow", (m) => { shop.show(m); modal = { kind: "shop" }; });
     c.on("NpcTalk", (m) => {
+      if (m.name === "抓宠传送" && (m.text || "").includes("要去哪里")) {
+        modal = { kind: "warplist", page: 0, list: PET_WARPS, title: "要去哪里？" };
+        return;
+      }
+      if (m.name === "练级传送" && (m.text || "").includes("要去哪里")) {
+        modal = { kind: "warplist", page: 0, list: LEVEL_WARPS, title: "练级要去哪里？" };
+        return;
+      }
       if (m.window) { app.message(m.text); return; }
       chat(`${m.name}：${m.text}`, FONT.AQUA);
       const a = field?.actors.get(m.id);
@@ -422,7 +466,6 @@ const app: App = {
     if (!app.net) return;
     field = new Field(assets, app.net);
     field.hideOthers = settings.hideOthers;
-    field.showNames = settings.names;
     selfStatus = null;
     battle = null;
     gmItems = [];
@@ -491,7 +534,7 @@ let chatScroll = 0;            // 聊天栏往前翻了几行（新讯息来时�
 const chatHistory: string[] = []; // 输入历史（MAX_CHAT_HISTORY 64）
 const chatSaved: string[] = [];   // 对话储存开着时记下的讯息（netproc.cpp SaveChatData：[时:分:秒]内容），关掉时存成文件
 function chat(text: string, color: string = FONT.WHITE) {
-  for (const line of wrap(text, 96)) chatLog.push({ text: line, color }); // 聊天栏宽约 680 像素，长句折行
+  for (const line of wrap(text, 140)) chatLog.push({ text: line, color }); // 聊天栏宽约到右缘按钮前，长句折行
   while (chatLog.length > 200) chatLog.shift(); // MAX_CHAT_LINE
   chatScroll = 0;
   if (etcFlag & ETC.SAVE) { const d = new Date(), p = (n: number) => String(n).padStart(2, "0"); chatSaved.push(`[${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}]${text}`); }
@@ -522,7 +565,6 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     screen.sendMind(MIND_KEYS[e.key.toLowerCase()]);
   }
-  if (e.key === "F11" && screen instanceof FieldScreen) { e.preventDefault(); settings.names = !settings.names; saveSettings(); } // nameOverTheHeadFlag
   if (e.key === "F12" && screen instanceof FieldScreen) { e.preventDefault(); snapShot(); }
   // 游戏里 Ctrl+S 是状态窗口、Ctrl+M 是地图、Ctrl+P 是宠物（原版 JOY_CTRL_S / JOY_CTRL_M / JOY_CTRL_P），不能让浏览器弹出"保存网页""打印"
   if (screen instanceof FieldScreen && e.ctrlKey && ["s", "i", "m", "p", "a", "t", "w", "q", "e", "r", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "=", "\\"].includes(e.key.toLowerCase())) e.preventDefault(); // Ctrl+R 是密语回话，不能让浏览器重载
@@ -574,6 +616,7 @@ class FieldScreen implements Screen {
     magicUse: (slot, target) => { audio.se(100); app.net?.send({ t: "MagicUse", slot, target }); },
     dropGold: (amount) => app.net?.send({ t: "GoldDrop", amount }),
     itemDrop: (slot, name) => app.confirm(`要丢掉${name}吗？`, (yes) => { if (yes) app.net?.send({ t: "ItemDrop", slot }); }),
+    itemDropNow: (slot) => app.net?.send({ t: "ItemDrop", slot }),
     petItem: (pet, from, to) => app.net?.send({ t: "PetItemEquip", pet, from, to }),
     petSkill: (pet, skill, data) => app.net?.send({ t: "PetSkillUse", pet, skill, data }),
     petState: (slot, state) => app.net?.send({ t: "PetState", slot, state }),
@@ -588,7 +631,7 @@ class FieldScreen implements Screen {
       battle = null;
       app.go(new CharSelectScreen(app));
     },
-    settingsChanged: () => { if (field) { field.hideOthers = settings.hideOthers; field.showNames = settings.names; } applyCursor(); audio.apply(); },
+    settingsChanged: () => { if (field) field.hideOthers = settings.hideOthers; applyCursor(); audio.apply(); },
     field: () => field,
     assets, root: ASSETS,
     family: (text) => app.net?.send({ t: "Family", text }),
@@ -607,6 +650,7 @@ class FieldScreen implements Screen {
     gmList: (kind) => app.net?.send({ t: "GmListReq", kind }),
     gmDetail: (kind, id) => app.net?.send({ t: "GmDetailReq", kind, id }),
     questReq: () => app.net?.send({ t: "QuestReq" }),
+    questWarp: (hint) => app.net?.send({ t: "QuestWarp", hint }),
     place: () => [field?.floor ?? -1, field?.self?.x ?? 0, field?.self?.y ?? 0],
   });
   private seenSavedAt = 0;
@@ -655,7 +699,7 @@ class FieldScreen implements Screen {
 
   /** 打开画面下方的聊天输入行，text 是预先填进去的字（密语的 "/tell 名字 "） */
   private openChatInput(text = "") {
-    this.input = new InputBox(canvas, 70, 554, 600, 16, { maxLength: 120 });
+    this.input = new InputBox(canvas, 70, 554, VIEW_W - 84, 16, { maxLength: 120 });
     this.input.el.style.color = FONT_PAL[settings.chatColor];
     if (text) this.input.el.value = text;
     let histNo = -1; // chat.cpp：↑↓ 翻输入历史（64 条），↓ 到底清空
@@ -707,7 +751,7 @@ class FieldScreen implements Screen {
   private chatWnd = false; private chatWndScroll = 0; // 完整聊天记录窗口：往前翻了几行
   /** 完整的聊天记录：(60, 40)..(740, 530) 的半透明窗口，最近 200 行，滚轮或右边的 ▲▼ 翻，Esc 或 ✕ 关 */
   private chatWindow() {
-    const x1 = 60, y1 = 40, x2 = 740, y2 = 530, rows = 26, lh = 17;
+    const x1 = 60 + MID_X, y1 = 40, x2 = 740 + MID_X, y2 = 530, rows = 26, lh = 17;
     this.menus.rects.push([x1, y1, x2, y2]);
     ui.box(x1, y1, x2, y2, "rgba(0,0,0,0.82)", true);
     ui.box(x1, y1, x2, y2, "#c8a060", false);
@@ -719,7 +763,7 @@ class FieldScreen implements Screen {
     if (ui.textButton(x2 - 24, y2 - 30, "▼", FONT.WHITE, "chatwnd-down")) this.chatWndScroll -= rows - 1;
     this.chatWndScroll = Math.max(0, Math.min(max, this.chatWndScroll - wheel * 3));
     const end = chatLog.length - this.chatWndScroll, shown = chatLog.slice(Math.max(0, end - rows), end);
-    shown.forEach((l, i) => ui.text(x1 + 12, y1 + 34 + i * lh, l.text, l.color));
+    shown.forEach((l, i) => ui.text(x1 + 12, y1 + 34 + i * lh, l.text, l.color, undefined, 12)); // 正文 12 像素，标题仍是 14
     if (max > 0) { // 卷轴位置
       const top = y1 + 62, bottom = y2 - 38, h = Math.max(12, (bottom - top) * rows / chatLog.length);
       const y = top + (bottom - top - h) * (1 - this.chatWndScroll / max);
@@ -778,7 +822,7 @@ class FieldScreen implements Screen {
 
     // 鼠标操作（原版 map.cpp moveProc / drawGrid / turnAround）
     const onField = mouse.x >= 0 && !modal && !ui.overUi() && f.self !== null && !battle;
-    const grid = onField ? f.screenToGrid(mouse.x, mouse.y, 400, 324) : null;
+    const grid = onField ? f.screenToGrid(mouse.x, mouse.y, VIEW_W / 2, VIEW_H / 2 + 24) : null;
     // 按住左键 1 秒（MOVE_MODE_CHANGE_TIME）进入跟随模式：每 250ms 朝光标所在格重新走，再点一下退出
     if (mouse.down && onField && now - mouse.downAt >= 1000) this.moveMode = true;
     if (this.moveMode) {
@@ -831,9 +875,9 @@ class FieldScreen implements Screen {
     f.update(now);
     updatePalette(now, f.palette);
     const labels: Label[] = [];
-    ui.quads.push(...f.build(now, 800, 600, labels));
+    ui.quads.push(...f.build(now, VIEW_W, VIEW_H, labels));
     // 格子光标（CG_GRID_CURSOR，DISP_PRIO_GRID：画在地图和角色之上）；跟随模式下不显示
-    if (grid && !this.moveMode) { const [gx, gy] = f.gridToScreen(grid[0], grid[1], now, 400, 324); ui.image(CG.GRID_CURSOR, gx, gy); }
+    if (grid && !this.moveMode) { const [gx, gy] = f.gridToScreen(grid[0], grid[1], now, VIEW_W / 2, VIEW_H / 2 + 24); ui.image(CG.GRID_CURSOR, gx, gy); }
     // 名字的范围（画在 (x, y − 14) 置中）碰到窗口就不画，免得一半压在窗口边上
     const covered = (l: Label) => {
       const w = measure(l.text) / 2, top = l.bubble ? l.y - 70 : l.y - 14;
@@ -841,33 +885,33 @@ class FieldScreen implements Screen {
     };
     for (const l of labels) {
       if (modal || covered(l)) continue; // 对话框和窗口画在名字下面（名字在 2D 覆盖层），打开时先不画名字
-      if (l.bubble && (l.x < -40 || l.x > 840 || l.y < -20 || l.y > 660)) continue; // 人走出画面就不画气泡（以前会贴在画面边上）
+      if (l.bubble && (l.x < -40 || l.x > VIEW_W + 40 || l.y < -20 || l.y > 660)) continue; // 人走出画面就不画气泡（以前会贴在画面边上）
       if (l.bubble) {
         // 头顶气泡：每行最多约 16 个字，最多 4 行
         const lines = wrap(l.text, 32).slice(0, 4);
         const w = Math.max(...lines.map((t) => measure(t))) + 12, h = lines.length * 16 + 4;
-        const x = Math.max(4 + w / 2, Math.min(796 - w / 2, l.x)), top = Math.max(4, l.y - 2 - h);
+        const x = Math.max(4 + w / 2, Math.min(VIEW_W - 4 - w / 2, l.x)), top = Math.max(4, l.y - 2 - h);
         ui.box(x - w / 2, top, x + w / 2, top + h, "rgba(0,0,0,0.6)", true);
         lines.forEach((t, i) => ui.texts.push({ x, y: top + 2 + i * 16, text: t, color: l.color, align: "center" }));
       } else ui.texts.push({ x: l.x, y: l.y - 14, text: l.text, color: l.color, align: "center" });
     }
-    // 聊天栏：左下角最近几行（行数在系统 → 聊天设定里调）
+    // 聊天栏：左下角最近几行（行数在系统 → 聊天设定里调）。正文 12 像素，要改大小就改这里和完整记录里的 12
     const end = chatLog.length - chatScroll, lines = settings.chatLines > 0 && !this.chatWnd ? chatLog.slice(Math.max(0, end - settings.chatLines), end) : []; // 完整记录开着时不画（会叠在一起）
-    lines.forEach((l, i) => ui.text(8, 548 - (lines.length - i) * 17, l.text, l.color));
+    lines.forEach((l, i) => ui.text(8, 548 - (lines.length - i) * 15, l.text, l.color, undefined, 12));
     // 完整的聊天记录（额外新功能）：翻页钮上面的钮打开，列出最近 200 行
-    if (chatLog.length > 0 && !this.chatWnd && ui.textButton(778, 473, "◆", FONT.YELLOW, "chat-all")) { this.chatWnd = true; this.chatWndScroll = 0; }
+    if (chatLog.length > 0 && !this.chatWnd && ui.textButton(VIEW_W - 22, 473, "◆", FONT.YELLOW, "chat-all")) { this.chatWnd = true; this.chatWndScroll = 0; }
     if (ui.hovered("chat-all")) ui.bottomLine = "打开完整的聊天记录（最近 200 行）。";
     // 聊天信息上拉 / 下拉 / 恢复（menu.cpp _SA_LIAOTIAN_ 的三个钮在 (785, 505 / 530 / 555)；原版的图 55260.. 不在资源里，用文字）
     if (settings.chatLines > 0 && chatLog.length > settings.chatLines) {
-      if (ui.textButton(778, 498, "▲", FONT.WHITE, "chat-up") && chatScroll < chatLog.length - settings.chatLines) chatScroll++;
-      if (ui.textButton(778, 523, "▼", FONT.WHITE, "chat-down") && chatScroll > 0) chatScroll--;
-      if (chatScroll > 0 && ui.textButton(778, 548, "●", FONT.YELLOW, "chat-reset")) chatScroll = 0;
+      if (ui.textButton(VIEW_W - 22, 498, "▲", FONT.WHITE, "chat-up") && chatScroll < chatLog.length - settings.chatLines) chatScroll++;
+      if (ui.textButton(VIEW_W - 22, 523, "▼", FONT.WHITE, "chat-down") && chatScroll > 0) chatScroll--;
+      if (chatScroll > 0 && ui.textButton(VIEW_W - 22, 548, "●", FONT.YELLOW, "chat-reset")) chatScroll = 0;
       if (ui.hovered("chat-up")) ui.bottomLine = `聊天信息上拉，当前聊天信息位置 ${chatLog.length - chatScroll}`;
       if (ui.hovered("chat-down")) ui.bottomLine = `聊天信息下拉，当前聊天信息位置 ${chatLog.length - chatScroll}`;
       if (ui.hovered("chat-reset")) ui.bottomLine = "聊天信息正常显示";
     }
     if (this.input) {
-      ui.box(4, 550, 680, 574, "rgba(0,0,0,0.55)", true);
+      ui.box(4, 550, VIEW_W - 4, 574, "rgba(0,0,0,0.55)", true);
       // 频道：附近 → 队伍（组队时，CHAT_MODE）→ 家族（有家族时，TalkMode 3 的 /FM）→ 世界
       const inFamily = (familyStatus?.index ?? 0) > 0;
       if (ui.textButton(8, 554, { near: "[附近]", party: "[队伍]", family: "[家族]", world: "[世界]", allserv: "[星球]" }[this.channel], FONT.YELLOW, "chan")) this.cycleChannel();
@@ -876,8 +920,8 @@ class FieldScreen implements Screen {
     // 右上角：楼层名与坐标（原版的小地图位置）
     const s = f.self;
     if (s && !this.menus.items.open && !this.menus.mapOpen && !this.menus.actions.open && !this.menus.vendor.open) {
-      ui.text(792 - measure(`${f.floorName}  ${s.x},${s.y}`), 68, `${f.floorName}  ${s.x},${s.y}`, FONT.WHITE);
-      if (settings.minimap && !this.menus.windowOpen() && !modal) this.menus.mapWnd.miniFrame(792 - 160, 88); // 右上角小地图（地图窗口里开关）
+      ui.text(VIEW_W - 8 - measure(`${f.floorName}  ${s.x},${s.y}`), 68, `${f.floorName}  ${s.x},${s.y}`, FONT.WHITE);
+      if (settings.minimap && !this.menus.windowOpen() && !modal) this.menus.mapWnd.miniFrame(VIEW_W - 8 - 160, 88); // 右上角小地图（地图窗口里开关）
       if (!this.menus.windowOpen() && !modal) this.menus.quests.hud(ui, settings.minimap ? 88 + 112 + 8 : 88); // 追踪中的任务
     }
     ui.bottomLineY = 558; // 任务栏常驻在 576..600
@@ -965,7 +1009,7 @@ function frame(now: number) {
   fitView(canvas);
   renderer.draw(ui.quads, [0, 0, 0]);
   fitOverlay(overlay, ctx2d);
-  ctx2d.clearRect(0, 0, 800, 600);
+  ctx2d.clearRect(0, 0, VIEW_W, VIEW_H);
   drawOverlay(ctx2d, ui);
   InputBox.layoutAll();
   keyPressed.clear();
@@ -989,18 +1033,19 @@ function debugText(now: number): string {
 /** 进登录画面前的加载画面：先读资源索引，再把界面用的核心图集页传进显存（画在 2D 覆盖层上，进度 0..1） */
 function drawLoading(text: string, p: number) {
   fitOverlay(overlay, ctx2d);
-  ctx2d.clearRect(0, 0, 800, 600);
+  ctx2d.clearRect(0, 0, VIEW_W, VIEW_H);
   ctx2d.font = `${FONT_SIZE}px ${FONT_FAMILY}`;
   ctx2d.textAlign = "center";
   ctx2d.textBaseline = "top";
   ctx2d.fillStyle = "#fff";
-  ctx2d.fillText(text, 400, 270);
+  const barX = (VIEW_W - 400) / 2;
+  ctx2d.fillText(text, VIEW_W / 2, 270);
   ctx2d.strokeStyle = "#a0a0a4";
-  ctx2d.strokeRect(200.5, 300.5, 400, 14);
+  ctx2d.strokeRect(barX + 0.5, 300.5, 400, 14);
   ctx2d.fillStyle = "#a0f43a";
-  ctx2d.fillRect(202, 302, Math.round(396 * Math.max(0, Math.min(1, p))), 10);
+  ctx2d.fillRect(barX + 2, 302, Math.round(396 * Math.max(0, Math.min(1, p))), 10);
   ctx2d.fillStyle = "#fff";
-  ctx2d.fillText(`${Math.floor(p * 100)}%`, 400, 324);
+  ctx2d.fillText(`${Math.floor(p * 100)}%`, VIEW_W / 2, 324);
   ctx2d.textAlign = "left";
 }
 

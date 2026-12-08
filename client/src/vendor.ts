@@ -6,7 +6,7 @@
 //   摆着摊、看着摊位时都不能走（服务端挡，这里 Field.locked 也不送 Move）。
 
 import type { InvItem, PetInfo, S2CVendorDetail, S2CVendorList, VendorEntry } from "./proto.gen.ts";
-import { FONT, InputBox, measure, type Ui } from "./ui.ts";
+import { FONT, InputBox, VIEW_W, measure, type Ui } from "./ui.ts";
 
 export interface VendorHost {
   ui: Ui;
@@ -20,7 +20,7 @@ export interface VendorHost {
 }
 
 const W = 9, H = 8;
-const X = (800 - W * 64) / 2, Y = 56;
+const X = (VIEW_W - W * 64) / 2, Y = 56;
 const PAGE = 10, ROW = 22, LIST_Y = 96;
 const MAX_SELL = 20, MAX_PRICE = 10000000;
 const EQUIP_SLOTS = 9;

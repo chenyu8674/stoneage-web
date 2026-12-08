@@ -12,7 +12,7 @@
 
 import type { Assets } from "./assets.ts";
 import type { Field, FloorView } from "./field.ts";
-import { FONT, measure, type Ui } from "./ui.ts";
+import { FONT, VIEW_W, measure, type Ui } from "./ui.ts";
 import { settings, saveSettings } from "./menus.ts";
 
 type Rgb = [number, number, number] | null;
@@ -24,19 +24,25 @@ export class TileColors {
   private sprites = new Map<number, { c: HTMLCanvasElement; ox: number; oy: number; w: number; h: number }>(); // 缩成一半的图（实景地图用）
   /** 实景用的图（缩成一半的画布、原尺寸的锚点与宽高）；还没解码好回 undefined（color() 会排进队列） */
   sprite(mapNumber: number) { return this.sprites.get(mapNumber); }
+  /** 这张图的颜色已经有结果（含全透明）。没有就是还在算，地图要再画一次 */
+  known(mapNumber: number) { return !mapNumber || this.colors.has(mapNumber); }
   private queue = new Map<string, Set<number>>();   // 待算的图，按图集页分组
+  private waiting = new Set<number>();               // 已经排进队列、还没算出颜色
   private busy = false;
+  private retryAt = 0;
+  private retryTimer = 0;
   private palette: ImageData | null = null;
   private readonly assets: Assets;
   private readonly root: string;
 
   constructor(assets: Assets, root: string) { this.assets = assets; this.root = root; }
 
-  /** 算好了直接给；还没算好就排进队列（回传 null，这次先不画） */
+  /** 算好了直接给；还没算好就排进队列（回传 null，这次先不画）。失败的过一会儿再排，不记成没颜色。 */
   color(mapNumber: number): Rgb {
     if (!mapNumber) return null;
     const c = this.colors.get(mapNumber);
     if (c !== undefined) return c;
+    if (this.waiting.has(mapNumber) || performance.now() < this.retryAt) return null;
     const idx = mapNumber >= 1000000 ? mapNumber : this.assets.tile(mapNumber);
     if (idx === undefined) { this.colors.set(mapNumber, null); return null; }
     const e = this.assets.image(idx);
@@ -46,24 +52,45 @@ export class TileColors {
     let q = this.queue.get(key);
     if (!q) this.queue.set(key, (q = new Set()));
     q.add(mapNumber);
-    this.colors.set(mapNumber, null);
+    this.waiting.add(mapNumber);
     this.pump();
     return null;
+  }
+
+  /** 这一页没下下来：放回未算，1.5 秒后再画一次，好重新排队 */
+  private retry(nums: Iterable<number>) {
+    for (const n of nums) this.waiting.delete(n);
+    if (this.retryTimer) return;
+    this.retryAt = performance.now() + 1500;
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = 0;
+      this.retryAt = 0;
+      this.version++;
+    }, 1500);
   }
 
   private async pump() {
     if (this.busy) return;
     this.busy = true;
     try {
-      this.palette ??= await this.decode(`${this.root}palettes.png`);
+      if (!this.palette) this.palette = await this.decode(`${this.root}palettes.png`);
       while (this.queue.size) {
         const [key, nums] = this.queue.entries().next().value!;
         this.queue.delete(key);
         const [set, page] = key.split("/").map(Number);
-        const data = await this.decode(`${this.root}pages/${set === 0 ? "i8" : "rgba"}/${String(page).padStart(5, "0")}.${this.assets.pageFormat}`);
+        let data: ImageData;
+        try {
+          data = await this.decode(`${this.root}pages/${set === 0 ? "i8" : "rgba"}/${String(page).padStart(5, "0")}.${this.assets.pageFormat}`);
+        } catch (err) {
+          console.warn("地图取色失败", err);
+          this.retry(nums);
+          continue;
+        }
         for (const n of nums) {
-          const idx = n >= 1000000 ? n : this.assets.tile(n)!;
-          const e = this.assets.image(idx)!;
+          this.waiting.delete(n);
+          const idx = n >= 1000000 ? n : this.assets.tile(n);
+          const e = idx === undefined ? null : this.assets.image(idx);
+          if (!e || e.page < 0) { this.colors.set(n, null); continue; }
           this.colors.set(n, average(data, e.x, e.y, e.w, e.h, set === 0 ? this.palette : null));
           const c = halfSprite(data, e.x, e.y, e.w, e.h, set === 0 ? this.palette : null);
           if (c) this.sprites.set(n, { c, ox: e.ox, oy: e.oy, w: e.w, h: e.h });
@@ -72,8 +99,12 @@ export class TileColors {
       }
     } catch (err) {
       console.warn("地图取色失败", err);
+      for (const nums of this.queue.values()) this.retry(nums);
+      this.queue.clear();
+      this.waiting.clear();
     } finally {
       this.busy = false;
+      if (this.queue.size) void this.pump();
     }
   }
 
@@ -131,7 +162,7 @@ export interface MapHost {
 
 const ZOOMS = [2, 3, 4, 6, 8, 12, 16]; // 一格的半宽（像素）；格子菱形半高是它的 3/4（画面 64×48 的比例）
 const W = 10, H = 10;                   // 窗口 640×480
-const X = (800 - W * 64) / 2, Y = 40;
+const X = (VIEW_W - W * 64) / 2, Y = 40;
 const LIST_W = 150, LIST_ROWS = 14, LIST_ROW_H = 20;
 const MAP_X = X + 26 + LIST_W + 8, MAP_Y = Y + 66;
 const MAP_W = W * 64 - (26 + LIST_W + 8) - 26, MAP_H = H * 48 - 66 - 58;
@@ -322,7 +353,7 @@ export class MapWindow {
     const key = `${view.floor},${Math.round(this.cx * 4)},${Math.round(this.cy * 4)},${this.zoom},${view.version},${view.seenVersion},${this.colors.version},${settings.mapArt}`;
     if (key === this.drawn) return;
     this.drawn = key;
-    this.paint(this.base.getContext("2d")!, view, f, this.cx, this.cy, ZOOMS[this.zoom], MAP_W, MAP_H);
+    if (this.paint(this.base.getContext("2d")!, view, f, this.cx, this.cy, ZOOMS[this.zoom], MAP_W, MAP_H)) this.drawn = "";
   }
 
   /** 右上角常显的小地图（settings.minimap）：跟着自己，画在 (x, y)，MINI_W×MINI_H */
@@ -333,7 +364,10 @@ export class MapWindow {
     const view = f.floorView(f.floor);
     if (!view) return;
     const key = `${view.floor},${me.x},${me.y},${view.version},${view.seenVersion},${this.colors.version},${settings.mapArt}`;
-    if (key !== this.drawnMini) { this.drawnMini = key; this.paint(this.mini.getContext("2d")!, view, f, me.x, me.y, ZOOMS[MINI_ZOOM], MINI_W, MINI_H); }
+    if (key !== this.drawnMini) {
+      this.drawnMini = key;
+      if (this.paint(this.mini.getContext("2d")!, view, f, me.x, me.y, ZOOMS[MINI_ZOOM], MINI_W, MINI_H)) this.drawnMini = "";
+    }
     ui.pic(this.mini, x, y);
     ui.box(x - 1, y - 1, x + MINI_W + 1, y + MINI_H + 1, "rgba(255,255,255,0.35)", false);
     const s = ZOOMS[MINI_ZOOM];
@@ -353,8 +387,8 @@ export class MapWindow {
     ui.box(Math.min(mx, ex) - 1, Math.min(my, ey) - 1, Math.max(mx, ex) + 1, Math.max(my, ey) + 1, "rgba(255,242,176,0.9)", true);
   }
 
-  /** 把看过的格子（地块 + 物件）与传送点画进 ctx（w×h，中心 (cx, cy)，一格半宽 s）；地图窗口与小地图共用 */
-  private paint(ctx: CanvasRenderingContext2D, view: FloorView, f: Field, cx: number, cy: number, s: number, MAP_W: number, MAP_H: number) {
+  /** 把有资料的格子（地块 + 物件）与传送点画进 ctx。回传 true 表示还有图的颜色没算好，调用方不要把这一帧当成画完 */
+  private paint(ctx: CanvasRenderingContext2D, view: FloorView, f: Field, cx: number, cy: number, s: number, MAP_W: number, MAP_H: number): boolean {
     const hy = s * 0.75;
     const toPx = (x: number, y: number) => toPxAt(x, y, cx, cy, s, MAP_W, MAP_H);
     ctx.fillStyle = BG;
@@ -372,8 +406,8 @@ export class MapWindow {
       ctx.moveTo(px - s - 0.5, py); ctx.lineTo(px, py - hy - 0.5); ctx.lineTo(px + s + 0.5, py); ctx.lineTo(px, py + hy + 0.5);
       ctx.closePath(); ctx.fill();
     };
-    const art = settings.mapArt, k32 = s / 32; // 实景：图按 一格半宽 / 32 缩放（画面一格半宽 32 像素）
-    ctx.imageSmoothingEnabled = s < 8; // 缩得很小时平滑一点，免得一堆杂点
+    const art = settings.mapArt, k32 = s / 32; // 实景：图按 一格半宽 / 32 缩放（画面一格半宽 32 像素）。小地图同样贴图
+    ctx.imageSmoothingEnabled = s > 3 && s < 8; // 小地图用最近邻，缩小后仍是实景；稍大一点的图平滑，免得一堆杂点
     const sprite = (n: number, px: number, py: number) => {
       const sp = this.colors.sprite(n);
       if (!sp) { this.colors.color(n); return false; }
@@ -383,10 +417,12 @@ export class MapWindow {
     const artObjs: [number, number, number, number][] = []; // 深度, px, py, 物件图号
     const warps: [number, number][] = [];
     const objs: [number, number, [number, number, number], number][] = []; // px, py, 颜色, 物件图号
+    let pending = false;
     for (let y = y1; y <= y2; y++) {
       for (let x = x1; x <= x2; x++) {
         const k = y * view.w + x;
-        if (!view.seen[k] || !view.walk[k]) continue;
+        // walk 为 0 才是还没拿到资料。看过的标记存在另一份记录里，浏览器把格子缓存下来时常常对不上，不能拿它决定画不画
+        if (!view.walk[k]) continue;
         const [px, py] = toPx(x, y);
         if (!inView(px, py)) continue;
         if (art && view.tiles[k] > 99 && sprite(view.tiles[k], px, py)) {
@@ -397,11 +433,13 @@ export class MapWindow {
         }
         const c = this.colors.color(view.tiles[k]);
         if (c) cell(px, py, c);
+        else if (view.tiles[k] > 99 && !this.colors.known(view.tiles[k])) pending = true;
         const o = view.objs[k];
         if (art && o > 99) { artObjs.push([py, px, py, o]); if (view.walk[k] === 3) warps.push([px, py]); continue; }
         if (o > 99) {
           const oc = this.colors.color(o);
           if (oc) objs.push([x, y, oc, o]);
+          else if (!this.colors.known(o)) pending = true;
         }
         if (view.walk[k] === 3) warps.push([px, py]);
       }
@@ -436,6 +474,7 @@ export class MapWindow {
     g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, art ? "rgba(0,0,0,0.3)" : "rgba(0,0,0,0.55)"); // 实景的图本来就有明暗，暗角淡一点
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, MAP_W, MAP_H);
+    return pending;
   }
 
   /** 滑鼠停着的 NPC 名字（画在地图上，也写在底行） */
@@ -478,9 +517,10 @@ export class MapWindow {
     const me = f.self;
     if (!me) return;
     const [mx, my] = this.toPx(view, me.x, me.y);
-    // 画面看到的范围：X+Y、Y−X 各 ±12.5 格 → 地图上是个长方形
+    // 画面看到的范围：X+Y 按画面半宽 / 32，Y−X 仍是 600 高的 ±12.5 格
+    const spanX = VIEW_W / 2 / 32;
     ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1;
-    ctx.strokeRect(mx - 12.5 * s, my - 12.5 * hy, 25 * s, 25 * hy);
+    ctx.strokeRect(mx - spanX * s, my - 12.5 * hy, spanX * 2 * s, 25 * hy);
     const pulse = 1 + 0.25 * Math.sin(now / 250);
     ctx.save();
     ctx.shadowColor = "#ffcc33"; ctx.shadowBlur = 10;

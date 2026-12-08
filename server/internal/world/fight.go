@@ -660,7 +660,7 @@ func (w *World) endMember(e *entity, win int) string {
 
 // battleExp 是这场的三份经验：人物、出战宠物、骑宠（都乘上了经验倍率 rules.expRate）。
 //
-// 原版 BATTLE_AddExp（rules.shareExp: false）：各拿自己打倒的敌人，按各自与敌人的等级差折算（KillExp）；
+// 原版 BATTLE_AddExp（rules.shareExp: false）：各拿自己打倒的敌人。KillExp 现在是这只怪的完整经验，不再按等级差削减；
 // 人物与宠物再乘智慧之果（宠物用主人的），骑宠是骑着时打倒的、按骑宠的等级折算后 × 0.6。
 //
 // 经验共享（额外新功能，预设）：人物、出战宠物（含中途收回的那只打倒的）、骑宠打倒的敌人全部加起来，

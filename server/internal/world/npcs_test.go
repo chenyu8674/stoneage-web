@@ -188,6 +188,110 @@ func TestWarpManPassword(t *testing.T) {
 	}
 }
 
+// 抓宠传送只在玛丽娜丝渔村。点他说「要去哪里？」，说出暗语「柏克尔」传到楼层 41 的 50,57。
+func TestCaptureWarp(t *testing.T) {
+	w, db, g := setup(t)
+	if g.Floors[41] == nil {
+		t.Skip("没有 41 号地图")
+	}
+	var npcs []*entity
+	w.Do(func() {
+		for _, es := range w.floors {
+			for _, e := range es {
+				if e.npc != nil && e.npc.Function == "WarpMan" && strings.Contains(strings.Join(e.npc.Args, "|"), "genout/playerwarp") {
+					npcs = append(npcs, e)
+				}
+			}
+		}
+	})
+	if len(npcs) != 1 {
+		t.Fatalf("抓宠传送应只有渔村一个，实际 %d", len(npcs))
+	}
+	n := npcs[0]
+	if n.floor != 2000 || n.x != 69 || n.y != 62 || n.name != "抓宠传送" {
+		t.Fatalf("抓宠传送位置不对：%s %d (%d,%d)", n.name, n.floor, n.x, n.y)
+	}
+	c, cl := besideNPC(t, w, db, "catcher", n)
+	w.Do(func() { w.players[int(c.ID)].dir = 1 })
+	w.Talk(int(c.ID), n.id)
+	nt, ok := find[*proto.NpcTalk](cl.take())
+	if !ok || nt.Window || nt.Name != "抓宠传送" || !strings.Contains(nt.Text, "要去哪里") {
+		t.Fatalf("点选时应问要去哪里：%+v", nt)
+	}
+	w.Chat(int(c.ID), "near", "柏克尔", 0, 3)
+	ef, ok := find[*proto.EnterFloor](cl.take())
+	if !ok || ef.Floor != 41 || ef.X != 50 || ef.Y != 57 {
+		t.Fatalf("柏克尔应传到 41,50,57：%+v", ef)
+	}
+}
+
+// 练级传送只在渔村，每 20 级一档。20 级传到加鲁卡，140 级传到库塔伊，超过 100 级的那几只怪有固定经验。
+func TestLevelWarp(t *testing.T) {
+	w, db, g := setup(t)
+	if g.Battle.Enemies[1934].Exp != 2178 || g.Battle.Enemies[1956].Exp != 3653 || g.Battle.Enemies[1959].Exp != 3530 {
+		t.Fatalf("高等级经验：1934=%d 1956=%d 1959=%d", g.Battle.Enemies[1934].Exp, g.Battle.Enemies[1956].Exp, g.Battle.Enemies[1959].Exp)
+	}
+	var npcs []*entity
+	w.Do(func() {
+		for _, es := range w.floors {
+			for _, e := range es {
+				if e.npc != nil && e.npc.Function == "WarpMan" && strings.Contains(strings.Join(e.npc.Args, "|"), "genout/levelwarp") {
+					npcs = append(npcs, e)
+				}
+			}
+		}
+	})
+	if len(npcs) != 1 {
+		t.Fatalf("练级传送应只有渔村一个，实际 %d", len(npcs))
+	}
+	n := npcs[0]
+	if n.floor != 2000 || n.x != 68 || n.y != 62 || n.name != "练级传送" {
+		t.Fatalf("练级传送位置不对：%s %d (%d,%d)", n.name, n.floor, n.x, n.y)
+	}
+	var low, high string
+	for _, b := range strings.Split(n.npc.Arg, "OVER") {
+		word, ok := data.ArgField(b, "warp_msg")
+		if !ok {
+			continue
+		}
+		warp, _ := data.ArgField(b, "WARP")
+		switch {
+		case strings.HasPrefix(word, "20级"):
+			low = word
+			if warp != "200,66,692" {
+				t.Fatalf("20 级坐标：%s", warp)
+			}
+		case strings.HasPrefix(word, "140级"):
+			high = word
+			if warp != "60051,60,45" {
+				t.Fatalf("140 级坐标：%s", warp)
+			}
+		}
+	}
+	if low == "" || high == "" {
+		t.Fatal("缺少 20 级或 140 级暗语")
+	}
+	c, cl := besideNPC(t, w, db, "grinder", n)
+	w.Do(func() { w.players[int(c.ID)].dir = 1 })
+	w.Talk(int(c.ID), n.id)
+	nt, ok := find[*proto.NpcTalk](cl.take())
+	if !ok || nt.Window || nt.Name != "练级传送" || !strings.Contains(nt.Text, "要去哪里") {
+		t.Fatalf("点选时应问要去哪里：%+v", nt)
+	}
+	w.Chat(int(c.ID), "near", low, 0, 3)
+	ef, ok := find[*proto.EnterFloor](cl.take())
+	if !ok || ef.Floor != 200 || ef.X != 66 || ef.Y != 692 {
+		t.Fatalf("20 级应传到 200,66,692：%+v", ef)
+	}
+	c2, cl2 := besideNPC(t, w, db, "grinder2", n)
+	w.Do(func() { w.players[int(c2.ID)].dir = 1 })
+	w.Chat(int(c2.ID), "near", high, 0, 3)
+	ef, ok = find[*proto.EnterFloor](cl2.take())
+	if !ok || ef.Floor != 60051 || ef.X != 60 || ef.Y != 45 {
+		t.Fatalf("140 级应传到 60051,60,45：%+v", ef)
+	}
+}
+
 // 万事通（sainasu/manual.conf）：选单第 2 行"关于操作的方法" → 窗口 1000 → 第 2 行"关于移动的方法" → 窗口 1010（下一页）→ 1011。
 func TestWindowman(t *testing.T) {
 	w, db, _ := setup(t)

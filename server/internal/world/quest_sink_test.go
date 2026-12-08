@@ -388,6 +388,14 @@ func TestQuestSink40(t *testing.T) {
 	phoenix := qsNPC(t, w, "ExChangeMan", "giiru/event/sink/sink01")
 	ira := qsNPC(t, w, "ExChangeMan", "giiru/event/sink/sink02")
 	envoy := qsNPC(t, w, "ExChangeMan", "giiru/event/sink/sink06")
+	w.Do(func() {
+		h := w.questHints()[40]
+		for _, name := range []string{"真红", "伊拉", "不死鸟", "拉多拉山山顶"} {
+			if !strings.Contains(h, name) {
+				t.Fatalf("事件 40 的提示应包含 %s：%s", name, h)
+			}
+		}
+	})
 	c, cl := besideNPC(t, w, db, "firequest", shinku)
 	id := int(c.ID)
 	qsLevel(w, id, 80)
@@ -580,6 +588,16 @@ func TestQuestSink42(t *testing.T) {
 	chief := qsNPC(t, w, "ExChangeMan", "sainasu/event/event12")
 	keeper := qsNPC(t, w, "ExChangeMan", "sainasu/event/genou_4")
 	envoy := qsNPC(t, w, "ExChangeMan", "sainasu/event/genou_2")
+	w.Do(func() {
+		h41, h42 := w.questHints()[41], w.questHints()[42]
+		for _, h := range []string{h41, h42} {
+			for _, name := range []string{"威尔", "姆哈萨", "梦德（族长）"} {
+				if !strings.Contains(h, name) {
+					t.Fatalf("玄黄洞窟提示应包含 %s：41=%s 42=%s", name, h41, h42)
+				}
+			}
+		}
+	})
 	c, cl := besideNPC(t, w, db, "windquest", wil)
 	id := int(c.ID)
 	qsLevel(w, id, 80)

@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"sa/server/internal/battle"
+	"sa/server/internal/data"
 	"sa/server/internal/proto"
 )
 
@@ -41,6 +42,12 @@ func (w *World) petExt(p *Pet) proto.PetExt {
 		return x
 	}
 	x.Std = t.Base[:]
+	// 转过生的宠物：最高档位按转数重算（满石玛蕾菲雅、130 级）。0 转仍送模板基础，客户端自己 +2。
+	if p.Trans > 0 {
+		full := [4]int{t.Base[0] + 2, t.Base[1] + 2, t.Base[2] + 2, t.Base[3] + 2}
+		top := petTransCap(full, data.EnemyRank(t), p.Trans)
+		x.Std = top[:]
+	}
 	// 捕获时的体腕耐敏：新抓的宠物记在 Born；旧存档没有，按成长率 + 平均 2.5 点随机推算
 	getLv := max(1, p.GetLevel)
 	grow0 := float64((getLv-1)*t.LvUpPoint + t.InitNum)

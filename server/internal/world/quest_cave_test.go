@@ -694,10 +694,13 @@ func TestQuestSkyIsland(t *testing.T) {
 		ev(func(p *entity) {
 			mare := false
 			for _, pet := range p.pets.Pets {
-				mare = mare || pet != nil && pet.TempNo == 718
+				if pet != nil && pet.TempNo == 718 && pet.Level == 79 && pet.LimitLevel == 79 &&
+					pet.Alloc == [4]int{50, 50, 50, 50} && pet.Owner == p.char.ID {
+					mare = true
+				}
 			}
 			if !p.eventDone(70) || !mare || w.countItem(p, 19624) != 1 {
-				t.Errorf("祖母应给玛蕾菲雅（模板 718）、项链 19624、ENDEV 70：%v %d %s", mare, w.countItem(p, 19624), qF(p))
+				t.Errorf("祖母应给满级玛蕾菲雅（模板 718、79 级、成长率 50）、项链 19624、ENDEV 70：%v %d %s", mare, w.countItem(p, 19624), qF(p))
 			}
 		})
 	}

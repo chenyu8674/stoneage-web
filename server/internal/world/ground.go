@@ -117,6 +117,9 @@ func (w *World) dropItem(e *entity, slot int) {
 	it := e.inv[slot]
 	def := w.game.Items[it.ID]
 	if def == nil {
+		e.inv[slot] = nil
+		w.sysMsg(e, "不明道具 消灭了。", colorYellow)
+		w.itemsChanged(e)
 		return
 	}
 	take := func() *Item {

@@ -129,8 +129,8 @@ func TestEnemyAITargetsPlayer(t *testing.T) {
 }
 
 func TestKillExp(t *testing.T) {
-	if KillExp(30, 10, 8) != 30 || KillExp(30, 20, 5) != 30*5/15 || KillExp(30, 40, 5) != 1 {
-		t.Fatal("经验递减不符合原版")
+	if KillExp(30, 10, 8) != 30 || KillExp(30, 40, 5) != 30 || KillExp(1800, 130, 96) != 1800 {
+		t.Fatal("应拿怪物的完整经验")
 	}
 }
 

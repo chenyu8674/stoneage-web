@@ -9,7 +9,7 @@ import { md5 } from "./md5.ts";
 import { Actor } from "./field.ts";
 import type { Connection } from "./net.ts";
 import type { CharSummary, ServerGroup } from "./proto.gen.ts";
-import { FONT, InputBox, OFFSET_640, SYS, measure, type Ui } from "./ui.ts";
+import { FONT, InputBox, MID_X, OFFSET_640, SYS, VIEW_H, VIEW_W, measure, type Ui } from "./ui.ts";
 
 const [OX, OY] = OFFSET_640;
 
@@ -63,8 +63,8 @@ export class LoginScreen implements Screen {
   constructor(app: App) { this.app = app; }
 
   enter() {
-    this.id = new InputBox(this.app.canvas, 456, 154, 92, 16, { maxLength: 16 });
-    this.pass = new InputBox(this.app.canvas, 456, 194, 92, 16, { password: true, maxLength: 64 });
+    this.id = new InputBox(this.app.canvas, 456 + MID_X, 154, 92, 16, { maxLength: 16 });
+    this.pass = new InputBox(this.app.canvas, 456 + MID_X, 194, 92, 16, { password: true, maxLength: 64 });
     for (const box of [this.id, this.pass]) box.el.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); if (box === this.id) this.pass.focus(); else this.submit("Login"); }
       if (e.key === "Tab") { e.preventDefault(); (box === this.id ? this.pass : this.id).focus(); }
@@ -77,20 +77,20 @@ export class LoginScreen implements Screen {
 
   frame() {
     const ui = this.app.ui;
-    ui.image(CG.ID_PASS, 400, 300);
+    ui.image(CG.ID_PASS, VIEW_W / 2, 300);
     if (this.dialog) { this.dialogFrame(); return; }
     // 输入框所在的木框，点击时把焦点给对应输入框
-    if (ui.hitBox(452, 150, 552, 172, "id", false) && ui.clicked("id")) this.id.focus();
-    if (ui.hitBox(452, 190, 552, 212, "pass", false) && ui.clicked("pass")) this.pass.focus();
+    if (ui.hitBox(452 + MID_X, 150, 552 + MID_X, 172, "id", false) && ui.clicked("id")) this.id.focus();
+    if (ui.hitBox(452 + MID_X, 190, 552 + MID_X, 212, "pass", false) && ui.clicked("pass")) this.pass.focus();
     // OK / Quit：悬停时显示原版的高亮图（两张图共用同一个锚点）
-    const ok = ui.hitBox(400, 296, 480, 395, "ok", false), quit = ui.hitBox(495, 310, 575, 390, "quit", false);
-    if (ok) { ui.image(CG.ID_PASS_OK, 401, 306); ui.bottomLine = "进入游戏。"; }
-    if (quit) { ui.image(CG.ID_PASS_QUIT, 401, 306); ui.bottomLine = "结束游戏。"; }
+    const ok = ui.hitBox(400 + MID_X, 296, 480 + MID_X, 395, "ok", false), quit = ui.hitBox(495 + MID_X, 310, 575 + MID_X, 390, "quit", false);
+    if (ok) { ui.image(CG.ID_PASS_OK, 401 + MID_X, 306); ui.bottomLine = "进入游戏。"; }
+    if (quit) { ui.image(CG.ID_PASS_QUIT, 401 + MID_X, 306); ui.bottomLine = "结束游戏。"; }
     if (ui.clicked("ok")) this.submit("Login");
     if (ui.clicked("quit")) { this.id.value = ""; this.pass.value = ""; this.id.focus(); }
     // H5 新增：原版账号由官网注册，这里提供注册与找回密码的入口
     // 两个连结在账号 / 密码木框（x 452..552，中心 502）正下方居中，各占一行
-    const cx = 502;
+    const cx = 502 + MID_X;
     if (ui.textButton(cx - measure("注册新账号") / 2, 224, "注册新账号", FONT.YELLOW, "register")) this.openDialog("register");
     if (ui.hovered("register")) ui.bottomLine = "填写账号、密码与安全码注册新账号。";
     if (ui.textButton(cx - measure("找回密码") / 2, 246, "找回密码", FONT.AQUA, "reset")) this.openDialog("reset");
@@ -98,7 +98,7 @@ export class LoginScreen implements Screen {
   }
 
   // ---------------- 注册 / 找回密码对话框 ----------------
-  private static readonly DLG_X = 208; private static readonly DLG_Y = 150; // 6×5 格的窗口（384×240）
+  private static readonly DLG_X = 208 + MID_X; private static readonly DLG_Y = 150; // 6×5 格的窗口（384×240），在画面正中
   private static readonly ROWS: Record<"register" | "reset", { label: string; password: boolean; max: number }[]> = {
     register: [{ label: "账　　号", password: false, max: 16 }, { label: "密　　码", password: true, max: 64 },
       { label: "确认密码", password: true, max: 64 }, { label: "安 全 码", password: true, max: 32 }],
@@ -137,8 +137,8 @@ export class LoginScreen implements Screen {
 
   private dialogFrame() {
     const ui = this.app.ui, kind = this.dialog!, x = LoginScreen.DLG_X, y = LoginScreen.DLG_Y;
-    ui.hitBox(0, 0, 800, 600, "dlg-block", false); // 挡住后面登录页的点击
-    ui.box(0, 0, 800, 600, "rgba(0,0,0,0.45)", true);
+    ui.hitBox(0, 0, VIEW_W, VIEW_H, "dlg-block", false); // 挡住后面登录页的点击
+    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.45)", true);
     if (this.msgOpen) return; // 提示窗（main.ts 的 modal）画在最上面，这时对话框不画
     ui.window(x, y, 6, 5, "login-dlg");
     ui.box(x + 22, y + 10, x + 362, y + 230, "rgba(0,0,0,0.55)", true);
@@ -233,12 +233,12 @@ export class LineScreen implements Screen {
 
   frame() {
     const ui = this.app.ui, groups = this.app.groups;
-    ui.image(CG.TITLE, 400, 300);
+    ui.image(CG.TITLE, VIEW_W / 2, 300);
     const items = this.group < 0 ? groups.map((g) => g.name) : groups[this.group].lines.map((l) => l.name);
     const counts = this.group < 0 ? [] : groups[this.group].lines.map((l) => l.online);
     const rows = (items.length >> 2) + 1;
     // MakeWindowDisp 的 800×600 修正：x > 40 时右移 DISPLACEMENT_X/2，y > 40 时下移 DISPLACEMENT_Y/2
-    const x = [256, 192, 128, 64][Math.min(rows, 4) - 1] + 80, y = 270 + 60;
+    const x = [256, 192, 128, 64][Math.min(rows, 4) - 1] + 80 + MID_X, y = 270 + 60;
     ui.window(x, y, rows * 2, 3);
     const tx = x + 22, ty = y + 28;
     items.forEach((name, i) => {
@@ -296,16 +296,16 @@ export class CharSelectScreen implements Screen {
 
   frame() {
     const ui = this.app.ui, ix = OX, iy = OY;
-    ui.image(CG.CHR_SEL_BG, 400, 300);
+    ui.image(CG.CHR_SEL_BG, VIEW_W / 2, 300);
     const pages = Math.max(1, Math.ceil(Math.max(this.app.maxChars, this.app.chars.length) / 2));
     charPage = Math.min(charPage, pages - 1);
     if (pages > 1) {
       // 翻页：箭头放在背景图两侧的黑边上（借用宠物窗口的上一只 / 下一只钮），页数写在背景图上方
       if (charPage > 0 && ui.button(CG.PREV_BTN, ix - 30, 300, "chr-prev", CG.PREV_BTN + 1)) charPage--;
-      if (charPage < pages - 1 && ui.button(CG.NEXT_BTN, 800 - ix + 30, 300, "chr-next", CG.NEXT_BTN + 1)) charPage++;
+      if (charPage < pages - 1 && ui.button(CG.NEXT_BTN, VIEW_W - ix + 30, 300, "chr-next", CG.NEXT_BTN + 1)) charPage++;
       if (ui.hovered("chr-prev") || ui.hovered("chr-next")) ui.bottomLine = "翻到别的角色位。";
       const label = `角色位 第 ${charPage + 1} / ${pages} 页`;
-      ui.text(400 - measure(label) / 2, iy - 30, label, FONT.YELLOW);
+      ui.text(VIEW_W / 2 - measure(label) / 2, iy - 30, label, FONT.YELLOW);
 
     }
     for (let i = 0; i < 2; i++) {
@@ -365,9 +365,9 @@ export class MakeSelectScreen implements Screen {
 
   frame(now: number) {
     const ui = this.app.ui, st = this.state;
-    ui.image(CG.CHR_MAKE_SEL_BG, 400, 300);
+    ui.image(CG.CHR_MAKE_SEL_BG, VIEW_W / 2, 300);
     for (let i = 0; i < 12; i++) {
-      const [x, y] = SEL_POS[i], [hx, hy, hw, hh] = SEL_HIT[i], a = this.actors[i];
+      const [bx, by] = SEL_POS[i], x = bx + MID_X, y = by, [hx, hy, hw, hh] = SEL_HIT[i], a = this.actors[i];
       a.sprite = SEL_SPRITES[i] + st.color[i] * 5;
       a.dir = st.dir[i];
       const hot = this.selected < 0 && ui.hitBox(x + hx, y + hy, x + hx + hw, y + hy + hh, `chr${i}`, false);
@@ -377,12 +377,12 @@ export class MakeSelectScreen implements Screen {
     }
     if (this.selected < 0) {
       ui.bottomLine = "请选择一个人物。";
-      if (ui.button(CG.CHR_MAKE_BACK_BTN, 64, 520, "back")) this.app.go(new CharSelectScreen(this.app));
+      if (ui.button(CG.CHR_MAKE_BACK_BTN, 64 + MID_X, 520, "back")) this.app.go(new CharSelectScreen(this.app));
       if (ui.hovered("back")) ui.bottomLine = "回到前一个画面。";
       return;
     }
     // selCharGraColorWin：(496, 41) 的 2×3 窗口，800×600 下修正为 (656, 101)
-    const wx = 656, wy = 101, i = this.selected;
+    const wx = 656 + MID_X, wy = 101, i = this.selected;
     ui.window(wx, wy, 2, 3, "colorwin");
     const items = ["   决定   ", " 改变颜色 ", " 转动方向 ", "   取消   "];
     const hints = ["决定目前所选择的人物。", "改变人物的颜色。", "转动人物的方向。", "回到选择人物的画面。"];
@@ -441,7 +441,7 @@ export class MakeEditScreen implements Screen {
   frame() {
     const ui = this.app.ui, st = this.st, body = this.make.body;
     const P = (x: number, y: number): [number, number] => [x + OX, y + OY];
-    ui.image(CG.CHR_MAKE_BG, 400, 300);
+    ui.image(CG.CHR_MAKE_BG, VIEW_W / 2, 300);
     ui.image(body === 0 || body === 6 ? CG.CHR_MAKE_NOSE_SEL : CG.CHR_MAKE_EYE_SEL, ...P(320, 240));
     ui.image(this.face, ...P(93, 172));
     // 长相：第 0 行眼睛（豆丁两种为鼻子），第 1 行嘴巴，各 0..4 循环
@@ -519,14 +519,14 @@ export class HomeTownScreen implements Screen {
 
   frame() {
     const ui = this.app.ui;
-    ui.image(CG.CHR_MAKE_SEL2_BG, 400, 300);
+    ui.image(CG.CHR_MAKE_SEL2_BG, VIEW_W / 2, 300);
     let hot = -1;
     for (let i = 0; i < 4; i++) {
       // 四个村名图都以画面中心为锚点，本身就是热区
-      if (ui.image(CG.CHR_MAKE_HOME_NAME0 + i, 400, 300, `town${i}`)) hot = i;
+      if (ui.image(CG.CHR_MAKE_HOME_NAME0 + i, VIEW_W / 2, 300, `town${i}`)) hot = i;
       if (ui.clicked(`town${i}`)) this.create(i);
     }
-    const back = ui.button(CG.CHR_MAKE_BACK_BTN, 675, 450, "back");
+    const back = ui.button(CG.CHR_MAKE_BACK_BTN, 675 + MID_X, 450, "back");
     if (back) this.app.go(new MakeEditScreen(this.app, this.make, this.st));
     const tx = 390 + OX, ty = OY;
     if (hot >= 0) {

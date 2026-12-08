@@ -54,3 +54,36 @@ func TestItemsBatch2(t *testing.T) {
 		}
 	})
 }
+
+// 24800、24818 两个玛蕾菲雅宠物包开出来都是喂满灵石、做完对话的 79 级。
+func TestMarefiaPacks(t *testing.T) {
+	w, db, g := setup(t)
+	c, cl := petOwner(t, w, db, "开包", 10, 60)
+	id := int(c.ID)
+	want := map[int][2]int{24800: {718, 1479}, 24818: {401, 2547}}
+	for itemID, tm := range want {
+		def := g.Items[itemID]
+		if def == nil || def.UseFunc != "ITEM_MysteriousGift" {
+			t.Fatalf("没有宠物包 %d", itemID)
+		}
+		slot := bagSlot(w, id, def)
+		cl.take()
+		w.ItemUse(id, slot, 0)
+		cl.take()
+		var pet *Pet
+		w.Do(func() {
+			e := w.players[id]
+			if e.inv[slot] != nil {
+				t.Errorf("宠物包 %d 用掉后应空出格子", itemID)
+			}
+			for _, q := range e.pets.Pets {
+				if q != nil && q.TempNo == tm[0] {
+					pet = q
+				}
+			}
+		})
+		if pet == nil || pet.EnemyID != tm[1] || pet.Level != 79 || pet.LimitLevel != 79 || pet.Owner != c.ID || pet.Alloc != [4]int{50, 50, 50, 50} || pet.Vital != 20001 {
+			t.Fatalf("宠物包 %d 应开出满灵石 79 级：%+v", itemID, pet)
+		}
+	}
+}

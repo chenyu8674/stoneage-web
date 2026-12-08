@@ -3,7 +3,7 @@
 //   站位        oft.cpp oft_test：己方在右下、敌方在左上，每排 5 人，monster_place_no 决定中间优先
 //   指令面板    battlemenu.cpp BattleMenuProc：CG_BTL_BUTTON_*，从右侧滑入；选攻击后点目标（BattleTargetSelect）
 //   倒数        BattleCntDownDisp：CG_CNT_DOWN_0..9，30 秒
-//   血条        HpMeterDisp：己方头顶的 CG_BATTLE_BAR_*，绿线 HP、黄线 MP
+//   血条        HpMeterDisp：己方与敌方头顶的 CG_BATTLE_BAR_*，绿线 HP；只有自己有黄线 MP
 //   伤害数字    damage_num：红色数字上浮；Miss / Guard / Escape 等用 CG_ICON_*
 //   命中特效    set_hit_mark：CG_HIT_MARK_22（被防御时 _12）三帧递减；会心一击放出 5 个 CG_HIT_MARK_01 火花
 //   异常状态    头顶 64 像素处的状态动画（SPR_poison / shock / sleep / stone / drunk / conf）
@@ -19,7 +19,7 @@ import { battleItems } from "./items.ts";
 import { album } from "./album.ts";
 import type { AiSettings } from "./ai.ts";
 import { smartChoose, type AiMemory, type SmartFighter } from "./aismart.ts";
-import { FONT, SYS, boxColor, measure, wrapBytes, type Ui } from "./ui.ts";
+import { EDGE_X, FONT, MID_X, OFFSET_640, SYS, VIEW_H, VIEW_W, boxColor, measure, wrapBytes, type Ui } from "./ui.ts";
 
 const CG = {
   BTN_ATTACK: 25100, BTN_JUJUTU: 25102, BTN_CAPTURE: 25104, BTN_HELP: 25106, BTN_GUARD: 25108,
@@ -36,14 +36,14 @@ const CG = {
 const STATUS_SPR = [0, 100555, 100551, 100553, 100550, 100552, 100554, 101420, 101417, 101421, 101419];
 const ST_NOCAST = 10;
 // 咒术（battlemenu.cpp BattleButtonJujutsu）：窗口 MakeWindowDisp(520, 140, 271, 281)（_NEW_WIN_POS_，不平移），底图 CG_JUJUTU_WND
-const JUJUTU = { WND: 26068, X: 520, Y: 140, W: 271, H: 281, EFFECT_USER: 100600 };
+const JUJUTU = { WND: 26068, X: 520 + EDGE_X, Y: 140, W: 271, H: 281, EFFECT_USER: 100600 };
 // MAGIC_TARGET_*（magic.h）与 MAGIC_FIELD_MAP
 const M_MYSELF = 0, M_OTHER = 1, M_ALLMYSIDE = 2, M_ALLOTHERSIDE = 3, M_ALL = 4, M_WHOLEOTHERSIDE = 8, M_SINGLE = 9, M_ONE_ROW = 10, M_ALL_ROWS = 11;
 const MAGIC_FIELD_MAP = 2;
 const ITEM_EFFECT_USER = 100612; // SPR_item3
 const ELEM = ["", "地", "水", "火", "风"];
 // 换宠物（BattleButtonPet）：MakeWindowDisp(520, 160, 271, 281)（不平移），底图 CG_BTL_PET_CHANGE_WND，收回钮 CG_BTL_PET_RETURN_BTN
-const PETCHG = { WND: 26040, RETURN_BTN: 26041, X: 520, Y: 160, W: 271, H: 281 };
+const PETCHG = { WND: 26040, RETURN_BTN: 26041, X: 520 + EDGE_X, Y: 160, W: 271, H: 281 };
 const ATR_ICONS: [number, number][] = [[25120, 25122], [25123, 25125], [25126, 25128], [25129, 25131]]; // CG_ATR_ICON_*_BIG / _SML
 
 // oft.cpp 的站位：四排的起点与间距（800×600 模式，己方加了 DISPLACEMENT）
@@ -57,10 +57,10 @@ const PLACE = [2, 1, 3, 0, 4, 7, 6, 8, 5, 9, 12, 11, 13, 10, 14, 17, 16, 18, 15,
 function slotPos(slot: number): [number, number] {
   const place = PLACE[slot], row = Math.floor(place / 5), i = place % 5;
   const [x, y, dx, dy] = ROWS[row];
-  return [x + dx * i, y + dy * i];
+  return [x + MID_X + dx * i, y + dy * i]; // 站位表是 800 宽的，平移后仍在画面正中
 }
 
-const HIT_EVENT = (e: number) => e >= 10000 && e < 10200; // 10000-10199 都是命中帧记号（101xx 是第二套，damageSe 会减 100）
+const HIT_EVENT = (e: number) => e >= 10000 && e < 10100;
 
 /**
  * play_damage（oft.cpp 1097）：挨打的声音按攻击动画的命中帧记号（武器种类）：10000 空手 250、10001 爪 254、10002 斧 / 10003 棍 251、
@@ -115,17 +115,6 @@ class Fighter {
   reversed = false;      // 属性反转中（BR，头上 SPR_zokusei）
   private action = ANIM.STAND; private loop = true; private actAt = 0;
   private onHit: (() => void) | null = null; private hitDone = false;
-  // 多段攻击：第一段走 onHit 结算，后面每段只做演出（挨打音效 + 火花），不重复扣血
-  private onExtraHit: ((marker: number, isLast: boolean) => void) | null = null;
-  private hitAt = new Set<number>();
-  /** 当前动作是多段攻击（命中帧不止一个）：击退与倒地留到最后一段 */
-  multiHit = false;
-  /** 多段攻击的进度（0..1）：第几段命中，applyHit 按它把血条分摊着掉 */
-  hitProgress = 0;
-  /** 被多段攻击打之前的目标 HP（分摊血条用，最后一段清掉） */
-  hitHpStart = 0;
-  /** 多段攻击的总段数（伤害数字按它分摊，最后一段补余数） */
-  hitTotal = 1;
   private lastFrame = -1;
   private lastAct: AnimAction | null = null; // lastFrame 是哪个动作的
   hitMarker = 10000; // 这次攻击动画的命中帧记号（ATR_HIT，挨打的声音按它选）
@@ -154,11 +143,7 @@ class Fighter {
 
   play(action: number, now: number, loop = false, onHit: (() => void) | null = null) {
     this.action = action; this.loop = loop; this.actAt = now; this.onHit = onHit; this.hitDone = false; this.lastFrame = -1;
-    this.hitAt.clear(); this.onExtraHit = null; // 每次起新动作都重置多段命中的记账
   }
-
-  /** 多段攻击的后续命中帧：只播挨打音效与火花，不动伤害（第一段仍由 play 的 onHit 结算） */
-  setExtraHit(fn: ((marker: number, isLast: boolean) => void) | null) { this.onExtraHit = fn; }
 
   frame(assets: Assets, now: number): [number, number, number] | null {
     if (this.pauseAt) {
@@ -184,23 +169,8 @@ class Fighter {
       if (this.loop) i %= act.frames.length;
       else if (this.dead || this.action === ANIM.DEAD) i = act.frames.length - 1;
       else { this.play(ANIM.STAND, now, true); act = findAction(def, this.dir, ANIM.STAND)!; i = 0; }
-    } else if (this.onHit) {
-      // 多段攻击（帖拉所伊朵这类）：攻击动画里有好几个命中帧，第一段结算伤害，其余每段只放挨打音效与火花；
-      // 击退与倒地留到最后一段（multiHit 由命中帧个数决定），否则第一下就把人打飞、后面全是空动作
-      const hitIdx: number[] = [];
-      for (let k = 0; k < act.frames.length; k++) if (HIT_EVENT(act.frames[k][3])) hitIdx.push(k);
-      this.multiHit = hitIdx.length > 1;
-      const lastHit = hitIdx.length ? hitIdx[hitIdx.length - 1] : -1;
-      for (let k = 0; k <= i; k++) {
-        const ev = act.frames[k][3];
-        if (!HIT_EVENT(ev) || this.hitAt.has(k)) continue;
-        this.hitAt.add(k);
-        this.hitMarker = ev;
-        this.hitTotal = hitIdx.length || 1;
-        this.hitProgress = hitIdx.length ? (hitIdx.indexOf(k) + 1) / hitIdx.length : 1;
-        if (!this.hitDone) { this.hitDone = true; this.onHit(); }
-        else if (this.onExtraHit) this.onExtraHit(ev, k === lastHit);
-      }
+    } else if (this.onHit && !this.hitDone) {
+      for (let k = 0; k <= i; k++) if (HIT_EVENT(act.frames[k][3])) { this.hitMarker = act.frames[k][3]; this.hitDone = true; this.onHit(); break; }
     }
     // 帧事件 1..9999 是音效（pattern.cpp），这一帧刚变成当前帧时放；画面帧率比动画慢时会跳过几帧，跳过的帧上的音效也补放
     // （刚开始播或同一个动作里往前走才补；循环回头只放当前这帧）
@@ -241,7 +211,6 @@ export interface BattleHost {
   place(): [number, number, number]; // 楼层、x、y（自动抓宠在楼层 500 的部分区域不动作）
   finish(end: S2CBattleEnd | null): void; // 战斗画面结束，回到地图（结果窗口画在地图上）
   quick(): boolean;         // 快速战斗：不画战斗画面（quickFrame），开战时决定
-  names(): boolean;         // F11：头顶名字（BattleNameDisp）
 }
 
 export class BattleScreen {
@@ -440,7 +409,7 @@ export class BattleScreen {
   private showSkill(name: string, now: number) {
     if (!name) return;
     this.banner = { text: name, until: now + 1200 };
-    sfx(202, 400);
+    sfx(202, VIEW_W / 2);
   }
 
   /**
@@ -490,10 +459,7 @@ export class BattleScreen {
         // BD|…|d1 3..6："攻 上升N％" 绿字在目标 y-64（oft.cpp 5527-5600 damage_num 37-40）
         const t = this.fighters.get(e.target) ?? a;
         const name = ["回避", "攻", "防", "敏"][e.stat - 37] ?? "";
-        // 数值没下发（旧服务端或字段被 omitempty 吞掉）时不弹提示，免得出现「下降NaN%」
-        if (Number.isFinite(e.statVal)) {
-          steps.push(this.waitStep(350, (now) => { this.popup(t, now, { text: `${name} ${e.statVal > 0 ? "上升" : "下降"}${Math.abs(e.statVal)}％`, color: FONT.GREEN, dy: 16 }); }));
-        }
+        steps.push(this.waitStep(350, (now) => { this.popup(t, now, { text: `${name} ${e.statVal > 0 ? "上升" : "下降"}${Math.abs(e.statVal)}％`, color: FONT.GREEN, dy: 16 }); }));
         break;
       }
       case "escape":
@@ -683,7 +649,7 @@ export class BattleScreen {
       if (att && first.effect) {
         const [type, slice, show, sx, sy] = att;
         if (show === 1 || type === 2 || type === 4) {
-          let x = sx + 80, y = sy + 60;
+          let x = sx + OFFSET_640[0], y = sy + OFFSET_640[1];
           if (show !== 1) {
             const ts = hits.map((e) => this.fighters.get(e.target)!);
             x = sx + ts.reduce((s, t) => s + t.homeX, 0) / ts.length;
@@ -826,7 +792,7 @@ export class BattleScreen {
       // 地球一周的第二回合（BI，oft.cpp ATT_IN）：己方从左上角 (−SCREEN_OUT, 8)、敌方从右下角进场，走到目标面前攻击，打完照常走回原位
       steps.push(this.waitStep(1, (now) => {
         a.hidden = false;
-        [a.x, a.y] = a.f.slot < 10 ? [-80, 8] : [880, 592];
+        [a.x, a.y] = a.f.slot < 10 ? [-80, 8] : [VIEW_W + 80, 592];
         this.showSkill(first.skill, now);
       }));
       steps.push(this.walkStep(a, () => front(t0)));
@@ -861,17 +827,6 @@ export class BattleScreen {
           at = now;
           a.dir = dirToward(t.x - a.x, t.y - a.y);
           a.play(ANIM.ATTACK, now, false, () => strike(this.vnow)); // 命中帧的时刻（不是这一步开始的时刻），否则挨打的动作一开始就已经播完
-          a.setExtraHit((mk, isLast) => {
-            const tg = g ?? t;
-            sfx(damageSe(mk), tg.x);
-            this.hitMark(tg, this.vnow, false, e.result === "critical"); // 会心的星星每段都要有
-            if (isLast) { // 最后一段才击退、击飞、倒地
-              // 补一次抖动：慢动作（slowUntil）靠 shakeUntil 算长度，不补的话多段攻击打死人没有慢放
-              tg.shakeUntil = this.vnow + (e.result === "critical" ? 32 : 8) * FRAME;
-              if (!e.fly && !e.guarded) this.knockback(tg, a, this.vnow, e.result === "critical", !!e.dead);
-              this.hitFinish(e, tg, a, this.vnow);
-            }
-          });
         }
         if (!hit && now - at > 2500) strike(now); // 动画数据没到时也不能卡住
         if (!hit) return false;
@@ -1069,28 +1024,15 @@ export class BattleScreen {
         const crit = e.result === "critical";
         sfx(hitSe, t.x);
         this.hitMark(t, now, e.guarded, crit);
-        // 多段攻击时伤害数字也按段弹：每段弹总额的 1/N，最后一段补余数（总和不变）
-        const n = a.multiHit ? Math.max(1, a.hitTotal) : 1;
-        const shown = n > 1
-          ? (a.hitProgress >= 1 ? e.damage - Math.round(e.damage / n) * (n - 1) : Math.round(e.damage / n))
-          : e.damage;
-        this.popup(t, now, { text: String(shown), color: crit ? FONT.YELLOW : FONT.RED });
+        this.popup(t, now, { text: String(e.damage), color: crit ? FONT.YELLOW : FONT.RED });
         if (e.mpDamage > 0) this.popup(t, now, { text: String(e.mpDamage), color: FONT.YELLOW, dy: 14 });
         t.play(e.guarded ? ANIM.GUARD : ANIM.DAMAGE, now);
         // hit stop：原地抖 8 帧（会心 32），然后被击退 52.5 像素（会心 81）、停 16 帧再走回原位（oft.cpp case 10..14）
         t.shakeUntil = now + (crit ? 32 : 8) * FRAME;
-        // 多段攻击：击退与倒地留到最后一段（multiHit 时不在这里飞）
-        if (!a.multiHit && !e.fly && !e.guarded) this.knockback(t, a, now, crit, !!e.dead);
+        if (!e.fly && !e.guarded) this.knockback(t, a, now, crit, !!e.dead);
       }
     }
-    if (a.multiHit && a.hitProgress > 0 && a.hitProgress < 1) {
-      // 多段攻击：血条按段数分摊着掉（最后一段直接用 e.hp），不然第一下就空血
-      if (!t.hitHpStart) t.hitHpStart = t.hp;
-      t.hp = Math.round(t.hitHpStart + (e.hp - t.hitHpStart) * a.hitProgress);
-    } else {
-      if (a.multiHit) { t.hitHpStart = 0; }
-      t.hp = e.hp; t.status = e.status;
-    }
+    t.hp = e.hp; t.status = e.status;
     if (t.f.rideMaxHp > 0 && t.rideHp > 0) {
       // BATTLE_DamageSub：骑宠分到的伤害（BH 的 p），骑宠 HP 到 0 就落马，换回人的形象
       if (e.petDamage > 0) this.popup(t, now, { text: String(e.petDamage), color: FONT.RED, dy: 25 });
@@ -1103,12 +1045,6 @@ export class BattleScreen {
     }
     if (e.actorHp > a.hp) this.popup(a, now, { text: String(e.actorHp - a.hp), color: FONT.GREEN });
     a.hp = e.actorHp;
-    // 击飞与倒地：多段攻击留到最后一段（否则第一下就把人打飞、后面全是空动作）
-    if (!a.multiHit) this.hitFinish(e, t, a, now);
-  }
-
-  /** 一击的收尾：击飞（flyMode）或倒地。多段攻击由最后一段调，前面的段只做受伤演出 */
-  private hitFinish(e: BattleEvent, t: Fighter, a: Fighter, now: number) {
     if (e.fly) {
       t.motion = null;
       // 击飞（oft.cpp case 55：ATT_AKO1 / AKO2）：朝攻击者的反方向以每帧 63 像素飞出画面（SE 11），飞出去就离场；服务端已把他请出战斗
@@ -1164,7 +1100,7 @@ export class BattleScreen {
       if (f.gone) continue;
       if (f.fly) {
         f.x += f.fly[0] * dt; f.y += f.fly[1] * dt;
-        if (f.x < -120 || f.x > 920 || f.y < -120 || f.y > 720) { f.gone = true; f.fly = null; }
+        if (f.x < -120 || f.x > VIEW_W + 120 || f.y < -120 || f.y > 720) { f.gone = true; f.fly = null; }
         continue;
       }
       const m = f.motion;
@@ -1198,25 +1134,25 @@ export class BattleScreen {
     this.drawFighters(now);
     this.drawFx(now);
     if (this.watch) { // 观战：上方写着观战中，右下角可以离开
-      ui.box(400 - 80, 40, 400 + 80, 62, "rgba(0,0,0,0.6)", true);
-      ui.texts.push({ x: 400, y: 44, text: `观战中　第 ${this.turns + 1} 回合`, color: FONT.YELLOW, align: "center" });
-      if (ui.text(640, 500, "【 离开观战 】", FONT.AQUA, "watch-leave")) this.host.send("leave", -1);
+      ui.box(VIEW_W / 2 - 80, 40, VIEW_W / 2 + 80, 62, "rgba(0,0,0,0.6)", true);
+      ui.texts.push({ x: VIEW_W / 2, y: 44, text: `观战中　第 ${this.turns + 1} 回合`, color: FONT.YELLOW, align: "center" });
+      if (ui.text(640 + EDGE_X, 500, "【 离开观战 】", FONT.AQUA, "watch-leave")) this.host.send("leave", -1);
     }
-    // AI_Choosen：自动战斗决定的事，播放中靠右画在 (640 − 宽 − 4, 440) + (80, 60)
+    // AI_Choosen：自动战斗决定的事，播放中靠右画
     if (this.aiLabel && this.menuAt === 0 && this.host.auto()) {
-      ui.text(720 - 4 - measure(this.aiLabel), 500, this.aiLabel, FONT.YELLOW);
+      ui.text(720 + EDGE_X - 4 - measure(this.aiLabel), 500, this.aiLabel, FONT.YELLOW);
     }
     if (this.banner.text && now < this.banner.until) {
       const w = measure(this.banner.text) + 24;
-      ui.box(400 - w / 2, 12, 400 + w / 2, 34, "rgba(0,0,0,0.6)", true);
-      ui.texts.push({ x: 400, y: 16, text: this.banner.text, color: FONT.YELLOW, align: "center" });
+      ui.box(VIEW_W / 2 - w / 2, 12, VIEW_W / 2 + w / 2, 34, "rgba(0,0,0,0.6)", true);
+      ui.texts.push({ x: VIEW_W / 2, y: 16, text: this.banner.text, color: FONT.YELLOW, align: "center" });
     }
     // SurprisalDisp：第一回合播完之前显示
     // 战场属性（BV）：画在左上角
-    if (this.fieldAttr > 0 && this.fieldAttr < ELEM.length) { ui.text(16, 16, `战场属性：${ELEM[this.fieldAttr]}`, FONT.YELLOW); ui.image(FX.ATR_ICON + this.fieldAttr, 688, 476); } // disp_attrib：右下角 CG_ATR_ICON_*_BATTLE
+    if (this.fieldAttr > 0 && this.fieldAttr < ELEM.length) { ui.text(16, 16, `战场属性：${ELEM[this.fieldAttr]}`, FONT.YELLOW); ui.image(FX.ATR_ICON + this.fieldAttr, 688 + EDGE_X, 476); } // disp_attrib：右下角 CG_ATR_ICON_*_BATTLE
     if (this.surprise && this.turns === 0) {
-      ui.window(304, 252, 3, 2);
-      ui.text(304 + 38, 252 + 40, this.surprise === 2 ? " 遭敌偷袭 " : "出其不意的攻击", FONT.WHITE);
+      ui.window(304 + MID_X, 252, 3, 2);
+      ui.text(304 + MID_X + 38, 252 + 40, this.surprise === 2 ? " 遭敌偷袭 " : "出其不意的攻击", FONT.WHITE);
     }
     if (this.menuAt > 0 && !this.end) this.menu(now);
     if (this.petMenuAt > 0 && !this.petSent && !this.end) this.petMenu(now);
@@ -1225,7 +1161,7 @@ export class BattleScreen {
       if (now - this.endIdleAt > 600) this.host.finish(this.end);
     }
     const fade = 1 - Math.min(1, (now - this.startAt) / 400);
-    if (fade > 0) ui.box(0, 0, 800, 600, `rgba(0,0,0,${fade.toFixed(2)})`, true);
+    if (fade > 0) ui.box(0, 0, VIEW_W, VIEW_H, `rgba(0,0,0,${fade.toFixed(2)})`, true);
   }
 
   /** 快速战斗的一帧：播完排队的动画（静音、快进），轮到下指令就马上照战斗设定下；打完回到地图。只在画面上方写一行字 */
@@ -1249,8 +1185,8 @@ export class BattleScreen {
     if (this.quickAt === 0) this.quickAt = now;
     if (now - this.quickAt < 1500) return;
     const label = `快速战斗中…　第 ${this.turns + 1} 回合`, ui = this.host.ui;
-    ui.box(400 - 90, 40, 400 + 90, 62, "rgba(0,0,0,0.6)", true);
-    ui.texts.push({ x: 400, y: 44, text: label, color: FONT.YELLOW, align: "center" });
+    ui.box(VIEW_W / 2 - 90, 40, VIEW_W / 2 + 90, 62, "rgba(0,0,0,0.6)", true);
+    ui.texts.push({ x: VIEW_W / 2, y: 44, text: label, color: FONT.YELLOW, align: "center" });
   }
   private quickAt = 0; // 快速战斗开始画的时刻
   private aiSaid = new Set<string>(); // 智能战斗这一场说过的话（每回合都缺补血时不要一直刷）
@@ -1260,7 +1196,7 @@ export class BattleScreen {
     const me = this.fighters.get(this.me);
     if (!me || me.gone) return;
     this.menuAt = now; this.deadline = now + this.turnMs;
-    if (!this.quick) sfx(202, 400); // BattleMenuProc：面板出现（快速战斗没有面板，不放）
+    if (!this.quick) sfx(202, VIEW_W / 2); // BattleMenuProc：面板出现（快速战斗没有面板，不放）
     this.petMenuAt = 0; this.petSent = this.myPet() === null;
     if (me.dead) {
       // 自己倒下：没有人的指令，宠物也不下指令（BattleMenuProc 送 "W|FF|FF"）
@@ -1295,7 +1231,7 @@ export class BattleScreen {
     for (let i = 0; i < R; i++) for (let j = 0; j < R; j++) {
       const n = t[((i + 25) % 20) * 20 + ((j + 25) % 20)];
       if (!n) continue;
-      ui.image(n, 400 + (i - c) * 32 + (j - c) * 32, 300 + (i - c) * 24 - (j - c) * 24);
+      ui.image(n, VIEW_W / 2 + (i - c) * 32 + (j - c) * 32, 300 + (i - c) * 24 - (j - c) * 24);
     }
   }
 
@@ -1327,12 +1263,12 @@ export class BattleScreen {
       if (a.reversed && !a.dead) this.animAt(FX.REVERSE, a.x, a.y - 64, now); // BR：属性反转中（SPR_zokusei 循环）
     }
     for (const a of list) {
-      // 头顶名字（BattleNameDisp：F11 开关，全部 20 人 "名字 LVn"，自己与自己的宠物黄字）；敌人的常显（原版要滑鼠移上去才显示）
-      if (!a.dead && (a.f.slot >= 10 || this.host.names())) ui.texts.push({ x: Math.round(a.x), y: Math.round(a.y - 96), text: `${a.f.name} LV${a.f.level}`, color: a.f.slot === this.me || a.f.slot === this.me + 5 ? FONT.YELLOW : FONT.WHITE, align: "center" });
+      // 头顶名字始终显示：还站着的人写「名字 LV」，自己与自己的宠物是黄字
+      if (!a.dead) ui.texts.push({ x: Math.round(a.x), y: Math.round(a.y - 96), text: `${a.f.name} LV${a.f.level}`, color: a.f.slot === this.me || a.f.slot === this.me + 5 ? FONT.YELLOW : FONT.WHITE, align: "center" });
       // 异常状态动画（katino）
       if (a.status > 0 && !a.dead) this.animAt(STATUS_SPR[a.status], a.x, a.y - 64, now);
-      // 己方头顶的血条（HpMeterDisp）
-      if (a.f.slot >= 10 || a.dead || a.hp <= 0) continue;
+      // 头顶血条（HpMeterDisp）：己方与敌方都画；只有自己有黄线气条
+      if (a.dead || a.hp <= 0) continue;
       const mx = Math.round(a.x), my = Math.round(a.y - 80);
       ui.image(a.f.slot === this.me ? CG.BAR_PLAYER : CG.BAR_PET, mx, my);
       const w = Math.round(a.hp / Math.max(1, a.f.maxHp) * 40);
@@ -1371,7 +1307,7 @@ export class BattleScreen {
     // 面板从右边滑入：每帧移动量 24、23 … 0，共 300 像素（buttonX 820+160 → 680）
     const f = Math.min(25, Math.floor((now - this.menuAt) / FRAME));
     const moved = 25 * f - f * (f + 1) / 2;
-    const bx = 680 + (300 - moved), by = 65;
+    const bx = 680 + EDGE_X + (300 - moved), by = 65;
     if (!this.sent) {
       const rest = Math.max(0, this.deadline - now);
       this.countdown(rest);
@@ -1534,9 +1470,9 @@ export class BattleScreen {
     if (ui.mouse.rightClicked) { onBack(); return; }
     let wy = 416;
     if (ui.mouse.y > 400) wy = 4;
-    ui.window(290, wy, 3, 2);
-    ui.text(290 + 38, wy + 28, "请选择", FONT.YELLOW);
-    ui.text(290 + 38, wy + 52, "您的目标", FONT.YELLOW);
+    ui.window(290 + MID_X, wy, 3, 2);
+    ui.text(290 + MID_X + 38, wy + 28, "请选择", FONT.YELLOW);
+    ui.text(290 + MID_X + 38, wy + 52, "您的目标", FONT.YELLOW);
     const side = (s: number) => s < 10;
     const row = (s: number) => Math.floor(s / 5);
     const ok = (s: number): boolean => {
@@ -1587,7 +1523,7 @@ export class BattleScreen {
     const ui = this.host.ui;
     if (ui.mouse.rightClicked) { this.itemMenu = false; return; }
     const list = battleItems(this.host.inventory());
-    const w = 4, h = Math.max(2, Math.ceil((list.length * 22 + 50) / 48)), x = 520, y = 120;
+    const w = 4, h = Math.max(2, Math.ceil((list.length * 22 + 50) / 48)), x = 520 + EDGE_X, y = 120;
     ui.window(x, y, w, h, "bitem-wnd");
     ui.text(x + 20, y + 16, "使用道具：", FONT.YELLOW);
     if (list.length === 0) ui.text(x + 20, y + 44, "没有可以使用的道具。", FONT.WHITE);
@@ -1644,9 +1580,9 @@ export class BattleScreen {
     // MakeWindowDisp(210, 356, 3, 2) 在 800 模式下平移到 (290, 416)；鼠标靠下时移到上方（_NEW_WIN_POS_）
     let wy = 416;
     if (ui.mouse.y > 400) wy = 4;
-    ui.window(290, wy, 3, 2);
-    ui.text(290 + 38, wy + 28, "请选择", FONT.YELLOW);
-    ui.text(290 + 38, wy + 52, "您的目标", FONT.YELLOW);
+    ui.window(290 + MID_X, wy, 3, 2);
+    ui.text(290 + MID_X + 38, wy + 28, "请选择", FONT.YELLOW);
+    ui.text(290 + MID_X + 38, wy + 52, "您的目标", FONT.YELLOW);
     const boomerang = !this.capturing && this.host.inventory().items.some((i) => i.slot === 2 && i.type === 17); // 装着回力镖（ITEM_BOOMERANG）
     for (const a of this.fighters.values()) {
       // BattleButtonAttack：除了自己以外、还站着的 20 人都能点（打自己的宠物 / 队友也行，原版可以）；捕捉只能点敌人
@@ -1657,7 +1593,7 @@ export class BattleScreen {
       if (boomerang && ui.hovered(id)) for (const o of this.fighters.values()) if (Math.floor(o.f.slot / 5) === Math.floor(a.f.slot / 5) && o !== a && !o.dead && !o.gone && o.rect) ui.box(o.rect[0] - 2, o.rect[1] - 2, o.rect[0] + o.rect[2] + 2, o.rect[1] + o.rect[3] + 2, boxColor(), false);
       if (a.f.slot < 10 && ui.hovered(id)) ui.texts.push({ x: Math.round(a.x), y: Math.round(a.y - 96), text: `${a.f.name} LV${a.f.level}`, color: FONT.YELLOW, align: "center" });
       if (ui.clicked(id)) {
-        sfx(217, 400); // BattleTargetSelect：选定目标
+        sfx(217, VIEW_W / 2); // BattleTargetSelect：选定目标
         const kind = this.capturing ? "capture" : "attack";
         this.lastButton = kind; this.capturing = false;
         this.submit(kind, a.f.slot);
@@ -1669,7 +1605,7 @@ export class BattleScreen {
   private submit(kind: string, target: number) {
     if (this.sent) return;
     this.sent = true; this.offButtons();
-    if (!this.quick) sfx(203, 400); // 指令送出（快速战斗不放，否则打完像有个看不见的框被关掉）
+    if (!this.quick) sfx(203, VIEW_W / 2); // 指令送出（快速战斗不放，否则打完像有个看不见的框被关掉）
     this.host.send(kind, target);
     this.afterPlayer(kind);
   }
@@ -1707,7 +1643,7 @@ export class BattleScreen {
     this.countdown(rest);
     if (rest <= 0) { this.sendPet(-1, -1); return; }
     const f = Math.min(25, Math.floor((now - this.petMenuAt) / FRAME));
-    const px = 675 + (300 - (25 * f - f * (f + 1) / 2)), py = 48;
+    const px = 675 + EDGE_X + (300 - (25 * f - f * (f + 1) / 2)), py = 48;
     ui.image(CG.PET_BTN_BASE, px, py);
     const skill = pet.info.skills.find((x) => x.slot === this.petSkill);
     if (this.petSelecting && skill) {
@@ -1727,7 +1663,7 @@ export class BattleScreen {
 
   /** BattleButtonWaza 的技能窗口：MakeWindowDisp(364, 41, 272, 348) 在 800 模式下平移到 (444, 101) */
   private petWindow(info: PetInfo) {
-    const ui = this.host.ui, wx = 444, wy = 101, mx = wx + 136;
+    const ui = this.host.ui, wx = 444 + EDGE_X, wy = 101, mx = wx + 136;
     ui.image(CG.PET_WAZA_WND, mx, wy + 174);
     for (let i = 0; i < info.maxSkill && i < 7; i++) ui.image(CG.PET_WAZA_BAR_1 + i, mx, wy + 174);
     const name = info.freeName || info.name;
@@ -1757,9 +1693,9 @@ export class BattleScreen {
     const ui = this.host.ui, me = this.me, pet = me + 5;
     let wy = 416;
     if (ui.mouse.y > 400) wy = 4;
-    ui.window(290, wy, 3, 2);
-    ui.text(290 + 38, wy + 28, "请选择", FONT.YELLOW);
-    ui.text(290 + 38, wy + 52, "您的目标", FONT.YELLOW);
+    ui.window(290 + MID_X, wy, 3, 2);
+    ui.text(290 + MID_X + 38, wy + 28, "请选择", FONT.YELLOW);
+    ui.text(290 + MID_X + 38, wy + 52, "您的目标", FONT.YELLOW);
     const ok = (slot: number) => {
       switch (type) {
         case T_MYSELF: return slot === pet;
@@ -1780,9 +1716,9 @@ export class BattleScreen {
   }
 
   private countdown(ms: number) {
-    if (this.pvp) this.host.ui.text(370, 245, `第 ${String(this.turns + 1).padStart(2, "0")} 回合`, FONT.YELLOW); // DuelFlag 时的回合数
+    if (this.pvp) this.host.ui.text(370 + MID_X, 245, `第 ${String(this.turns + 1).padStart(2, "0")} 回合`, FONT.YELLOW); // DuelFlag 时的回合数
     const s = String(Math.ceil(ms / 1000)).padStart(2, " ");
-    let x = 384;
+    let x = 384 + MID_X;
     for (const ch of s) {
       if (ch !== " ") this.host.ui.image(CG.CNT_DOWN_0 + Number(ch), x, 300);
       x += 32;

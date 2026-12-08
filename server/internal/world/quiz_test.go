@@ -119,3 +119,54 @@ func clientLines(text string) []string {
 	}
 	return out
 }
+
+// 猜谜大师（quz_812_28_14，100 题）：确认框点确定，当作 100 题全对，收会员证、给谜之箱子，不再出题。
+func TestQuizMasterSkip(t *testing.T) {
+	w, db, g := setup(t)
+	n := findNPC(t, w, "Quiz", "quz_812_28_14")
+	if g.Items[2753] == nil || g.Items[2759] == nil {
+		t.Skip("没有会员证或谜之箱子")
+	}
+	c, cl := besideNPC(t, w, db, "master", n)
+	id := int(c.ID)
+	w.Talk(id, n.id)
+	win, ok := find[*proto.NpcWindow](cl.take())
+	if !ok || win.Buttons != BtnYesNo || !strings.Contains(win.Text, "100题全部答对") {
+		t.Fatalf("应是 100 题的确认框：%+v", win)
+	}
+	w.NpcWindowReply(id, n.id, win.Seq, BtnYes, "")
+	if win, _ := find[*proto.NpcWindow](cl.take()); win == nil || !strings.Contains(win.Text, "认定证") {
+		t.Fatal("没有会员证不应结算")
+	}
+	giveItem(w, id, 2753)
+	w.Talk(id, n.id)
+	win, _ = find[*proto.NpcWindow](cl.take())
+	w.NpcWindowReply(id, n.id, win.Seq, BtnNo, "")
+	w.Do(func() {
+		e := w.players[id]
+		if w.countItem(e, 2753) != 1 || w.countItem(e, 2759) != 0 || w.quizzes[id] != nil {
+			t.Fatal("按取消不应收证或给箱子")
+		}
+	})
+	w.Talk(id, n.id)
+	win, _ = find[*proto.NpcWindow](cl.take())
+	w.NpcWindowReply(id, n.id, win.Seq, BtnYes, "")
+	msgs := cl.take()
+	var card, box int
+	w.Do(func() {
+		e := w.players[id]
+		card, box = w.countItem(e, 2753), w.countItem(e, 2759)
+		if w.quizzes[id] != nil {
+			t.Fatal("不应进入答题")
+		}
+	})
+	if card != 0 || box != 1 {
+		t.Fatalf("应收走会员证并发谜之箱子：证 %d 箱 %d", card, box)
+	}
+	if _, ok := find[*proto.NpcWindow](msgs); ok {
+		t.Fatal("不应再出题目窗口")
+	}
+	if nt, ok := find[*proto.NpcTalk](msgs); !ok || !strings.Contains(nt.Text, "100题全都答对了") {
+		t.Fatalf("应说全对的那句：%+v", msgs)
+	}
+}

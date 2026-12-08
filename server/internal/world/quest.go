@@ -25,13 +25,35 @@ func (w *World) questLog(e *entity) []proto.QuestEntry {
 		if !w.passCheck(e, j.Rule) {
 			continue
 		}
-		hint := hints[j.ID]
+		// 提示按条件里当前这段的事件旗标查（NPC 的 EventNo / EndSetFlg）。
+		// 不能用日志编号：jobdaily 第一列和旗标不是同一套数，例如日志 31 是精灵王（旗标 69），
+		// 旗标 31 却是五兄弟后段，用编号去查会把精灵王的提示指到奇洛斯、利诺恩、吉诺。
+		hint := ""
+		if ev := w.questStageEvent(e, j.Rule); ev > 0 {
+			hint = hints[ev]
+		}
 		if j.Hint != "" {
 			hint = w.questHintText(j.Hint)
 		}
+		if j.ID == 9102 {
+			hint = w.spiritKingHint(e)
+		}
 		out = append(out, proto.QuestEntry{ID: j.ID, Name: j.Name, State: j.State, Hint: hint})
 	}
+	// 进行中排在已完成前面；同一类里再按编号。资料本身是按编号排的，不排的话做到一半的任务会沉到后面。
+	sort.SliceStable(out, func(i, j int) bool {
+		ai, aj := questInProgress(out[i].State), questInProgress(out[j].State)
+		if ai != aj {
+			return ai
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out
+}
+
+// questInProgress：状态里没有「完成」「结束」的算还在做（进行中，以及用道具记进度的那几行）。
+func questInProgress(state string) bool {
+	return !strings.Contains(state, "完成") && !strings.Contains(state, "结束")
 }
 
 // sendQuests 把任务日志送给客户端，并清掉"旗标改过"的记号；记下这份清单的签名（refreshQuests 比对用）。
@@ -324,6 +346,37 @@ func (w *World) savePointName(id int) string {
 	return fmt.Sprintf("第 %d 个村子", id)
 }
 
+// questStageEvent：这条已经成立的任务日志，当前对应哪个事件旗标。
+// 同一行常常覆盖好几段（精灵王是 69、70、71，做完是 72），取还在进行、还没做完的 NOWEV；
+// 没有进行中的，就取条件里已经做完的 ENDEV（已完成那一行）。用道具记进度、条件里没有旗标的回传 0。
+func (w *World) questStageEvent(e *entity, rule string) int {
+	now, done := 0, 0
+	for _, g := range strings.Split(rule, ",") {
+		g = strings.TrimSpace(g)
+		if g == "" || !w.passCheck(e, g) {
+			continue
+		}
+		for _, c := range strings.Split(g, "&") {
+			c = strings.TrimSpace(c)
+			if n, ok := strings.CutPrefix(c, "NOWEV="); ok {
+				ev := data.Atoi(n)
+				if ev > 0 && e.eventNow(ev) && !e.eventDone(ev) && ev > now {
+					now = ev
+				}
+			} else if n, ok := strings.CutPrefix(c, "ENDEV="); ok {
+				ev := data.Atoi(n)
+				if ev > 0 && e.eventDone(ev) && ev > done {
+					done = ev
+				}
+			}
+		}
+	}
+	if now > 0 {
+		return now
+	}
+	return done
+}
+
 // questNameOf：jobdaily 里条件写了 NOWEV=<事件> 的那一行的任务名。
 func (w *World) questNameOf(ev int) string {
 	key := fmt.Sprintf("NOWEV=%d", ev)
@@ -370,6 +423,40 @@ func (w *World) QuestReq(charID int) {
 			w.sendQuests(e)
 		}
 	})
+}
+
+// spiritKingHint：漆黑洞窟·找精灵王转生。帖拉所伊朵和这一转要带的守护兽都写成「名字（楼层名）」，详情里可以双击传送。
+// 1～4 转按顺序要大地、水、火、风各一只，第 5 转四只都要（npc_transmigration.c 的模板 693..696）。
+// 这四只要在漆黑的洞窟地下 6 楼抓（转生地/水/火/风），不是四大洞窟里拦路的守护兽。
+func (w *World) spiritKingHint(e *entity) string {
+	type spot struct {
+		floor int
+		name  string
+	}
+	guardians := []spot{
+		{32006, "大地的守护兽"},
+		{32006, "水的守护兽"},
+		{32006, "火的守护兽"},
+		{32006, "风的守护兽"},
+	}
+	where := func(s spot) string {
+		name := s.name
+		if f := w.game.Floors[s.floor]; f != nil && f.Name != "" {
+			name += "（" + f.Name + "）"
+		}
+		return name
+	}
+	parts := []string{where(spot{32020, "帖拉所伊朵"})}
+	n := e.char.Trans
+	switch {
+	case n < 4:
+		parts = append(parts, where(guardians[n]))
+	case n == 4:
+		for _, g := range guardians {
+			parts = append(parts, where(g))
+		}
+	}
+	return strings.Join(parts, "、") + "　还差：吉鲁岛 (108,225) 的守门人放行、点数加完"
 }
 
 // questHintText：jobdaily_h5.txt 第 5 栏的提示："npc:名字" 换成 "名字（楼层名）"（同名的 NPC 都列，最多 3 个），其余原样。
@@ -443,9 +530,242 @@ func (w *World) questHints() map[int]string {
 			}
 		}
 	}
+	// 有些人的进度不在 EventNo 上，或任务日志一次只显示编号最大的那一段，这里按名字补进对应的事件。
+	addNamed := func(floor int, name string, events ...int) {
+		f := w.game.Floors[floor]
+		if f == nil {
+			return
+		}
+		for _, n := range w.game.NPCs[floor] {
+			if n.Name != name {
+				continue
+			}
+			where := n.Name
+			if f.Name != "" {
+				where += "（" + f.Name + "）"
+			}
+			for _, ev := range events {
+				add(ev, where)
+			}
+			break
+		}
+	}
+	addNamed(20309, "不死鸟", 40)    // 深红洞窟：EVENT:NOWEV=40，EventNo 是 -1
+	addNamed(100, "姆哈萨", 41)      // 玄黄洞窟：刚接上只显示 41，姆哈萨的 EventNo 是 42
+	addNamed(11107, "梦德（族长）", 42) // 玄黄洞窟：接到 42 之后不再显示 41，族长就从提示里消失
+	addNamed(8027, "洛林", 136)     // 泪之石：女戒换项链，EVENT:NOWEV=136，EventNo 是 -1
 	w.qhints = map[int]string{}
 	for id, l := range lists {
 		w.qhints[id] = strings.Join(l, "、")
 	}
 	return w.qhints
+}
+
+// QuestWarp：详情里双击一个「找」的目标。hint 必须是这个角色某项任务提示里的单独一个目标
+// （可接、未满足、进行中、已完成都行；「名字（楼层名）」，不能把整段用「、」接起来的提示原样送来）。
+func (w *World) QuestWarp(charID int, hint string) {
+	w.Do(func() {
+		e := w.players[charID]
+		if e == nil || e.client == nil {
+			return
+		}
+		hint = strings.TrimSpace(hint)
+		if hint == "" || len([]rune(hint)) > 500 {
+			return
+		}
+		if e.fight != nil {
+			w.sysMsg(e, "战斗中不能传送。", colorYellow)
+			return
+		}
+		if !w.questHintOwned(e, hint) {
+			w.sysMsg(e, "这项任务现在不能传送。", colorYellow)
+			return
+		}
+		floor, x, y, dir, label, ok := w.questWarpDest(hint)
+		if !ok {
+			w.sysMsg(e, "这个任务没有可以传送的地点。", colorYellow)
+			return
+		}
+		w.placeOnFloor(e, floor, x, y, dir)
+		w.sysMsg(e, "传送到 "+label+" 身边。", colorYellow)
+	})
+}
+
+// questHintOwned：这句话是不是某项任务「找：」里的单独一个目标（不接受整段提示，也不接受客户端自己编的地点）。
+func (w *World) questHintOwned(e *entity, target string) bool {
+	target = strings.TrimSpace(target)
+	if target == "" || strings.Contains(target, "、") {
+		return false
+	}
+	match := func(hint string) bool {
+		who, _, _ := strings.Cut(hint, "　还差：")
+		for _, part := range strings.Split(who, "、") {
+			if strings.TrimSpace(part) == target {
+				return true
+			}
+		}
+		return false
+	}
+	for _, q := range w.questLog(e) {
+		if match(q.Hint) {
+			return true
+		}
+	}
+	for _, q := range w.availableQuests(e) {
+		if match(q.Hint) {
+			return true
+		}
+	}
+	return false
+}
+
+// questWarpDest 把这一个目标的 NPC 找出来，站到能说话的旁边一格（先沿着它面向的方向，再试两格内，再试更远的能走的格子）。
+func (w *World) questWarpDest(hint string) (floor, x, y, dir int, label string, ok bool) {
+	who, _, _ := strings.Cut(hint, "　还差：")
+	floors := map[string]bool{}
+	for _, f := range w.game.Floors {
+		if f != nil && f.Name != "" {
+			floors[f.Name] = true
+		}
+	}
+	parts := strings.Split(who, "、")
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := strings.TrimSpace(parts[i])
+		if part == "" {
+			continue
+		}
+		name, floorName := splitQuestWhere(part, floors)
+		fl, nx, ny, nd, found := w.locateQuestNPC(name, floorName)
+		if !found {
+			if fl, nx, ny, nd, stood := w.guardianCatchDest(name, floorName); stood {
+				return fl, nx, ny, nd, part, true
+			}
+			continue
+		}
+		sx, sy, sd, stood := w.standNear(fl, nx, ny, nd)
+		if !stood {
+			continue
+		}
+		return fl, sx, sy, sd, part, true
+	}
+	return
+}
+
+// guardianCatchDest：漆黑任务点的守护兽要去地下 6 楼抓。楼层名对上时，站到从地下 5 楼进来的落点旁边。
+func (w *World) guardianCatchDest(name, floorName string) (floor, x, y, dir int, ok bool) {
+	switch name {
+	case "大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽":
+	default:
+		return
+	}
+	const catchFloor = 32006
+	f := w.game.Floors[catchFloor]
+	if f == nil || f.Name == "" || f.Name != floorName {
+		return
+	}
+	x, y, dir, ok = w.standNear(catchFloor, 17, 20, 0)
+	return catchFloor, x, y, dir, ok
+}
+
+// splitQuestWhere 把「名字（楼层名）」拆开。括号里得是真实的楼层名；名字本身带括号时整段当名字。
+func splitQuestWhere(s string, floors map[string]bool) (name, floorName string) {
+	if rest, ok := strings.CutSuffix(s, "）"); ok {
+		if i := strings.LastIndex(rest, "（"); i >= 0 {
+			fl := strings.TrimSpace(rest[i+len("（"):])
+			nm := strings.TrimSpace(rest[:i])
+			if nm != "" && floors[fl] {
+				return nm, fl
+			}
+		}
+	}
+	return strings.TrimSpace(s), ""
+}
+
+// locateQuestNPC 按名字（以及楼层名，空的表示不限楼层）找 NPC。先用场上的实际位置，没有再看摆放资料。同名时取楼层编号、座标最小的一个。
+func (w *World) locateQuestNPC(name, floorName string) (floor, x, y, dir int, ok bool) {
+	if name == "" {
+		return
+	}
+	best := int(^uint(0) >> 1)
+	consider := func(fl, px, py, pdir int) {
+		if floorName != "" {
+			f := w.game.Floors[fl]
+			if f == nil || f.Name != floorName {
+				return
+			}
+		}
+		if !ok || fl < best || (fl == best && (px < x || (px == x && py < y))) {
+			floor, x, y, dir, best, ok = fl, px, py, pdir, fl, true
+		}
+	}
+	for fl, es := range w.floors {
+		for _, e := range es {
+			if e.kind == "npc" && e.name == name {
+				consider(fl, e.x, e.y, e.dir)
+			}
+		}
+	}
+	if ok {
+		return
+	}
+	for fl, npcs := range w.game.NPCs {
+		for i := range npcs {
+			n := &npcs[i]
+			if n.Name == name {
+				consider(fl, n.X, n.Y, n.Dir)
+			}
+		}
+	}
+	return
+}
+
+// standNear 在 NPC 旁边找一格能走、不是传送点的位置，脸朝 NPC。先试它面前 1～2 格，再往外找到 6 格；实在没有就站到它那一格。
+func (w *World) standNear(floor, x, y, face int) (sx, sy, dir int, ok bool) {
+	f := w.game.Floors[floor]
+	if f == nil {
+		return
+	}
+	if face < 0 || face > 7 {
+		face = 0
+	}
+	open := func(tx, ty int) bool {
+		if !f.In(tx, ty) || !w.game.Tiles.Walkable(f, tx, ty) {
+			return false
+		}
+		if _, warp := w.game.WarpAt(floor, tx, ty); warp {
+			return false
+		}
+		return true
+	}
+	for dist := 1; dist <= 2; dist++ {
+		for k := 0; k < 8; k++ {
+			d := (face + k) % 8
+			tx, ty := x+MOVE[d][0]*dist, y+MOVE[d][1]*dist
+			if open(tx, ty) {
+				return tx, ty, (d + 4) % 8, true
+			}
+		}
+	}
+	for dist := 3; dist <= 6; dist++ {
+		for dx := -dist; dx <= dist; dx++ {
+			for dy := -dist; dy <= dist; dy++ {
+				if max(abs(dx), abs(dy)) != dist || !open(x+dx, y+dy) {
+					continue
+				}
+				sx, sy := sign(-dx), sign(-dy)
+				d := 0
+				for i, m := range MOVE {
+					if m[0] == sx && m[1] == sy {
+						d = i
+						break
+					}
+				}
+				return x + dx, y + dy, d, true
+			}
+		}
+	}
+	if f.In(x, y) {
+		return x, y, (face + 4) % 8, true
+	}
+	return
 }

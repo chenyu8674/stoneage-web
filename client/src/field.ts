@@ -10,11 +10,12 @@ import type { Connection } from "./net.ts";
 import type { ObjInfo, S2CEnterFloor, S2CMapData, NpcPos } from "./proto.gen.ts";
 import { loadFloor, saveFloor, type MapRecord } from "./mapcache.ts";
 import type { Quad } from "./renderer.ts";
+import { VIEW_W } from "./ui.ts";
 
 export const MOVE: [number, number][] = [[-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1]];
 export let STEP_MS = 260;     // 自己每走一格的时长；原版 260 ms（服务端最短 200 ms，留出余量），服务端按 rules.walkSpeed 缩放后在 EnterFloor.step 送来
 export function setStepMs(ms: number) { if (ms >= 50 && ms <= 2000) STEP_MS = ms; }
-const VIEW = 15;              // 请求地图的半径
+const VIEW = 18;              // 请求地图的半径（画面比 800 宽，边角要多要几格）
 const CG_INVISIBLE = 99;      // 小于等于该值的地块 / 物件编号不绘制（map.cpp drawMap：tile > CG_INVISIBLE 才画；含 20..59 的声音记号、60..79 的事件标记）
 
 // 循环播放的动作（character.cpp：挥手、高兴、生气、悲伤、走动、站立、点头）
@@ -216,14 +217,18 @@ export class Field {
   private meta = new Map<number, { name: string; w: number; h: number }>(); // 去过的楼层（名字、大小），存 localStorage sa.floors.<角色>
   private metaLoaded = false;
   seenVersion = 0; // 这一层看过的格子变了几次（世界地图的全图范围据此重算）
-  private pending = new Set<string>();
+  // 已经向服务端要过的一块。值是发出的时刻，0 表示还排在后面。过了 2.5 秒没回来就再要。
+  private pending = new Map<string, number>();
+  private mapQueue: [number, number, number, number, number][] = []; // 小地图补的块
+  private mapSoon: [number, number, number, number, number][] = []; // 眼前画面，排在前面
+  private mapSentWindow = 0;
+  private mapSent = 0;
 
   self: Actor | null = null;
   actors = new Map<number, Actor>();
   wantDir = -1;
   target: [number, number] | null = null;
   hideOthers = false; // 系统菜单「人物屏蔽」：不画其他玩家
-  showNames = true;   // F11：别人头上的名字（nameOverTheHeadFlag）
   corrections = 0;
   private waitingWarp = false;
   private assets: Assets;
@@ -253,7 +258,7 @@ export class Field {
     // 服务端送的音效（lssproto_SE：巴士 / 飞机发车、到站）：按那一格相对自己的位置放（play_se 的 x）
     net.on("Sound", (m) => {
       const s = this.self;
-      if (s && Math.abs(m.x - s.x) <= 12 && Math.abs(m.y - s.y) <= 12) sfx(m.se, 400 + ((m.x - s.x) + (m.y - s.y)) * 32);
+      if (s && Math.abs(m.x - s.x) <= 12 && Math.abs(m.y - s.y) <= 12) sfx(m.se, VIEW_W / 2 + ((m.x - s.x) + (m.y - s.y)) * 32);
     });
     // 换武器后形象改变（CHAR_getNewImagenumberFromEquip），自己和别人都一样处理
     net.on("ObjSprite", (m) => {
@@ -290,6 +295,8 @@ export class Field {
       this.seenVersion++;
     }
     this.pending.clear();
+    this.mapQueue = [];
+    this.mapSoon = [];
     this.actors.clear();
     this.target = null;
     this.waitingWarp = false;
@@ -300,7 +307,11 @@ export class Field {
     this.cacheWait = performance.now() + 800;
     loadFloor(floor, ver).then((r) => {
       if (this.floor !== floor || this.mapVer !== ver) return;
-      if (r && this.mergeRecord(r, this.tiles, this.objs, this.walk, this.width, this.height)) this.mapVersion++;
+      if (r && this.mergeRecord(r, this.tiles, this.objs, this.walk, this.seen, this.width, this.height)) {
+        this.seenDirty = true;
+        this.seenVersion++;
+        this.mapVersion++;
+      }
       this.cacheWait = 0;
       this.requestView();
     });
@@ -310,11 +321,15 @@ export class Field {
   mapVer = "";        // 这一层的地图资料版本（EnterFloor.mapVer）
   private cacheWait = 0; // 在读浏览器里存的地图，这时刻之前先不向服务端要
 
-  /** 把存着的资料补进还没有资料的格子；回传有没有补到 */
-  private mergeRecord(r: MapRecord, tiles: Uint16Array, objs: Uint16Array, walk: Uint8Array, w: number, h: number): boolean {
+  /** 把存着的资料补进还没有资料的格子，并记成看过；回传有没有补到 */
+  private mergeRecord(r: MapRecord, tiles: Uint16Array, objs: Uint16Array, walk: Uint8Array, seen: Uint8Array, w: number, h: number): boolean {
     if (r.w !== w || r.h !== h || r.walk.length !== walk.length) return false;
     let n = 0;
-    for (let k = 0; k < walk.length; k++) if (!walk[k] && r.walk[k]) { tiles[k] = r.tiles[k]; objs[k] = r.objs[k]; walk[k] = r.walk[k]; n++; }
+    for (let k = 0; k < walk.length; k++) if (!walk[k] && r.walk[k]) {
+      tiles[k] = r.tiles[k]; objs[k] = r.objs[k]; walk[k] = r.walk[k];
+      if (!seen[k]) seen[k] = 1;
+      n++;
+    }
     return n > 0;
   }
 
@@ -393,7 +408,7 @@ export class Field {
     this.cache.set(floor, c);
     const store = c;
     loadFloor(floor).then((r) => { // 别层：浏览器里存着什么版本先用着，向服务端补要时版本不同再作废
-      if (r && this.mergeRecord(r, store.tiles, store.objs, store.walk, m.w, m.h)) { store.ver = r.ver; store.version++; }
+      if (r && this.mergeRecord(r, store.tiles, store.objs, store.walk, store.seen, m.w, m.h)) { store.ver = r.ver; store.version++; store.seenVersion++; }
       store.loading = false;
     });
     return c;
@@ -422,10 +437,29 @@ export class Field {
         if (v.seen[k] && !v.walk[k]) { need = true; break; }
       }
       if (!need) continue;
-      const key = `${v.floor},${bx},${by},${ex},${ey}`;
-      if (this.pending.has(key)) continue;
-      this.pending.add(key);
-      this.net.send({ t: "MapReq", floor: v.floor, x1: bx, y1: by, x2: ex, y2: ey });
+      this.askMap(v.floor, bx, by, ex, ey);
+    }
+    this.flushMap();
+  }
+
+  /** 排进发送队列。同一块 0.8 秒内不重复要。每秒最多 40 块，与服务端每秒收的条数相同。眼前画面插到前面。 */
+  private askMap(floor: number, x1: number, y1: number, x2: number, y2: number, soon = false) {
+    const key = `${floor},${x1},${y1},${x2},${y2}`;
+    const at = this.pending.get(key);
+    const now = performance.now();
+    if (at !== undefined && (at === 0 || now - at < 800)) return;
+    this.pending.set(key, 0);
+    (soon ? this.mapSoon : this.mapQueue).push([floor, x1, y1, x2, y2]);
+  }
+
+  private flushMap() {
+    const now = performance.now();
+    if (now - this.mapSentWindow >= 1000) { this.mapSentWindow = now; this.mapSent = 0; }
+    while ((this.mapSoon.length || this.mapQueue.length) && this.mapSent < 40) {
+      const [floor, x1, y1, x2, y2] = (this.mapSoon.length ? this.mapSoon : this.mapQueue).shift()!;
+      this.pending.set(`${floor},${x1},${y1},${x2},${y2}`, now);
+      this.mapSent++;
+      this.net.send({ t: "MapReq", floor, x1, y1, x2, y2 });
     }
   }
 
@@ -478,11 +512,7 @@ export class Field {
     let run: number[] | null = null; // [x1, x2, 起始行]
     const flush = (yEnd: number) => {
       if (!run) return;
-      const key = `${this.floor},${run[0]},${run[2]},${run[1]},${yEnd}`;
-      if (!this.pending.has(key)) {
-        this.pending.add(key);
-        this.net.send({ t: "MapReq", floor: this.floor, x1: run[0], y1: run[2], x2: run[1], y2: yEnd });
-      }
+      this.askMap(this.floor, run[0], run[2], run[1], yEnd, true);
       run = null;
     };
     const yMax = Math.min(this.height - 1, s.y + VIEW);
@@ -495,6 +525,7 @@ export class Field {
       if (!run) run = [x1, x2, y];
     }
     flush(yMax + 1);
+    this.flushMap();
   }
 
   /** 由服务端算好的通行标记（MapData.walk），与服务端判定完全一致 */
@@ -509,7 +540,7 @@ export class Field {
   }
 
   update(now: number) {
-
+    this.flushMap();
     const s = this.self;
     if (!s || this.floor < 0 || this.waitingWarp || s.moving(now)) { this.requestView(); return; }
     if (this.locked) {
@@ -645,7 +676,7 @@ export class Field {
    * 范围是自己附近的 37×37 格（gx − 20 .. gx + 16、gy − 16 .. gy + 20，原版读进来的地图范围，不只是画面）。
    * 背景音乐记号有好几格时，原版最后看到的那格算数：画面上最上面、同一排最左边的那格。
    */
-  soundMarkers(now: number, W = 800, H = 600): { bgm: number; bgms: number[]; env: { marker: number; x: number; y: number }[] } {
+  soundMarkers(now: number, W = VIEW_W, H = 600): { bgm: number; bgms: number[]; env: { marker: number; x: number; y: number }[] } {
     const out = { bgm: -1, bgms: [] as number[], env: [] as { marker: number; x: number; y: number }[] };
     const s = this.self;
     if (!s || this.floor < 0) return out;
@@ -724,9 +755,9 @@ export class Field {
       let top = q ? q.y - 4 : ey - 70;
       if (a.vendor) top = Math.min(top, ey - 114); // 摆摊时名字挪到招牌上面
       if (a.kind === "item" || a.kind === "gold") continue; // 地上的道具与石币不标名字，滑鼠停着时显示在下方
-      if (a === s || this.showNames) labels.push({ x: ex, y: top, text: a.name, color: a === s ? "#ffe680" : a.kind === "npc" ? "#9fd3ff" : "#ffffff" });
+      labels.push({ x: ex, y: top, text: a.name, color: a === s ? "#ffe680" : a.kind === "npc" ? "#9fd3ff" : "#ffffff" });
       // 家族名（character.cpp：别人的家族名在名字上方 13 像素，自己的不画）
-      const fam = a !== s && a.family && this.showNames ? 16 : 0;
+      const fam = a !== s && a.family ? 16 : 0;
       if (fam) labels.push({ x: ex, y: top - fam, text: a.family, color: "#ffffff" });
       // 摊位名（character.cpp：szStreetVendorTitle 画在头上）与交易中的记号（CHAR_ACTTRADE）
       let extra = 0;

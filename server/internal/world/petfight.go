@@ -236,7 +236,7 @@ func petKills(ft *fight) []*battle.Fighter {
 	return out
 }
 
-// petKillExp 是 BATTLE_AddExp 里宠物的那一份：打倒的敌人的经验按宠物与敌人的等级差折算。
+// petKillExp 是 BATTLE_AddExp 里宠物的那一份：打倒的敌人的完整经验。
 func (w *World) petKillExp(ft *fight) int {
 	exp := 0
 	for _, f := range petKills(ft) {

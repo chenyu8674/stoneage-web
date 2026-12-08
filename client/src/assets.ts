@@ -8,6 +8,9 @@ export interface AnimAction { dir: number; type: number; ticks: number; freeze?:
 export interface AnimDef { id: number; actions: AnimAction[]; pages: string[]; }
 
 export const ANIM = { ATTACK: 0, DAMAGE: 1, DEAD: 2, STAND: 3, WALK: 4, HAND: 6, GUARD: 10, THROW: 12 }; // loadsprbin.h ANIM_LIST
+// 恩惠/滋润 lv2 枪（24137、24138）的图号 50052、弓（24139、24140）的图号 50048 不在图集里。
+// 画的时候换成月光枪（道具 20597，图号 20472）和恒冰之弓（道具 21354，图号 20373）。只有这两张图号这样用。
+const ITEM_MODEL = new Map<number, number>([[50052, 20472], [50048, 20373]]);
 const SETS = ["i8", "rgba"];
 
 // 显存里的图集页：没用了很久、总量超过 gpuBudget 时先释放（core 是登录前预加载的界面页，不释放）
@@ -17,6 +20,7 @@ export class Assets {
   private manifest: any;
   private chunks = new Map<number, (number[] | 0)[] | null>();
   private pages = new Map<string, PageSlot>();
+  private pageRetry = new Map<string, number>(); // 这一页没下下来，到这一帧之前不再要
   private anims = new Map<number, AnimDef | null>();
   private tileIndex = new Map<number, number>(); // 地图图号 → 图像索引
   private tileSize = new Map<number, [number, number]>(); // 地图图号 → 占地格数 [x, y]（adrn atari）
@@ -104,7 +108,10 @@ export class Assets {
   get pageFormat(): string { return this.manifest.pageFormat ?? "png"; }
 
   /** 地图图号 → 图像索引 */
-  tile(mapNumber: number): number | undefined { return this.tileIndex.get(mapNumber); }
+  tile(mapNumber: number): number | undefined {
+    const mapped = ITEM_MODEL.get(mapNumber);
+    return this.tileIndex.get(mapped !== undefined ? mapped : mapNumber);
+  }
 
   /** 物件的占地：从锚点向 +x 展开 tx 格、向 −y 展开 ty 格 */
   footprint(mapNumber: number): [number, number] { return this.tileSize.get(mapNumber) ?? [1, 1]; }
@@ -146,10 +153,16 @@ export class Assets {
     const key = `${set}/${page}`;
     const s = this.pages.get(key);
     if (s) { s.used = this.frameNo; return s.tex; }
+    if ((this.pageRetry.get(key) ?? 0) > this.frameNo) return null;
     const slot: PageSlot = { tex: null, used: this.frameNo, core: false };
     this.pages.set(key, slot);
     this.load(this.renderer.loadTexture(this.pageUrl(set, page), set === 0).then((tex) => {
+      this.pageRetry.delete(key);
       if (this.pages.get(key) === slot) this.setTexture(slot, tex); else this.renderer.deleteTexture(tex);
+    }, (e) => {
+      console.warn("资源加载失败", e);
+      if (this.pages.get(key) === slot) this.pages.delete(key);
+      this.pageRetry.set(key, this.frameNo + 90);
     }));
     return null;
   }

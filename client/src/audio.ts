@@ -3,12 +3,13 @@
 //     音量 = volume_tbl[曲子的音量 × 设定 ÷ 15]，节奏是每首各记一个 −8..+8（freq_tbl，同时改变速度与音高）。
 //   淡出 fade_out_bgm：音量下标每帧减 1，V + 1 帧后停掉（V 是开始时的下标），没有交叉淡入淡出。
 //   地图的背景音乐：地图里看不见的记号 40..55 决定（mapBgm），换曲时先淡出再从头播新的；范围里没有记号就继续播原来的。
-//   音效 play_se：同一个音效 5 帧内不重播；左右声道按画面横座标（原版 x ÷ 5 是 640 宽，这里按 800 宽换算），y 不影响；最多 64 个同时响。
+//   音效 play_se：同一个音效 5 帧内不重播；左右声道按画面横座标（原版 x ÷ 5 是 640 宽，这里按当前画面宽换算），y 不影响；最多 64 个同时响。
 //   环境音（记号 20..37）：每种取最近的一格，音量按到画面中心的距离（约 841 像素外听不到），循环播放，声道每帧最多移 2 格。
 // 帧照本项目的惯例按 60 帧 / 秒算（原版 VER25 的主循环是 6 ms 一次，计时比这里快约 2.8 倍）。
 // 浏览器要等使用者第一次点击或按键才允许出声，unlock() 挂在那两个事件上；在那之前要播的背景音乐记下来，解锁后再开始。
 
 import { BGM, PAN_GAIN, PITCH_RATE, SE, VOLUME_GAIN } from "./soundtable.ts";
+import { VIEW_H, VIEW_W } from "./ui.ts";
 
 const TICK = 1000 / 60;
 const SE_LOCK_MS = 5 * TICK; // tone_tbl[].play_time = 5
@@ -18,7 +19,7 @@ export interface AudioSettings { bgmVolume: number; bgmPitches: Record<number, n
 
 /** 画面横座标 → 声道下标 0..127（64 正中） */
 function panIndex(x: number, stereo: boolean): number {
-  return stereo ? Math.max(0, Math.min(127, Math.round(x * 128 / 800))) : 64;
+  return stereo ? Math.max(0, Math.min(127, Math.round(x * 128 / VIEW_W))) : 64;
 }
 
 interface Voice { src: AudioBufferSourceNode; l: GainNode; r: GainNode; }
@@ -173,7 +174,7 @@ export class Sound {
   }
 
   /** play_se：x 是画面横座标（不给就在正中） */
-  se(no: number, x = 400) {
+  se(no: number, x = VIEW_W / 2) {
     if (!this.ctx || this.settings().mute) return;
     const def = SE[no];
     if (!def) return;
@@ -204,7 +205,7 @@ export class Sound {
       if (m === 28 && zone !== 3) continue;              // 早晨才有
       if (m === 29 && zone !== 2) continue;              // 夜晚才有
       if (m === 37) { if (zone === 3) continue; if (zone === 2) m = 29; } // 早晨没有，夜晚换成 29
-      const dist = Math.floor(Math.hypot(c.x - 400, c.y - 300)); // 原版以 640×480 的 (320, 240) 为中心，这里用自己站的位置
+      const dist = Math.floor(Math.hypot(c.x - VIEW_W / 2, c.y - VIEW_H / 2)); // 原版以 640×480 的 (320, 240) 为中心，这里用画面中心
       const old = near.get(m);
       if (!old || dist < old.dist) near.set(m, { dist, x: c.x });
     }

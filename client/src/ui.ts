@@ -1,11 +1,19 @@
 // 立即模式界面，对应原客户端的 StockDispBuffer / StockFontBuffer / MakeHitBox / HitDispNo：
 // 每帧重新登记要画的图和文字；鼠标命中按"上一帧最上层的那个"判定（原版也是用上一帧的 HitDispNo）。
-// 坐标为 800×600 逻辑像素。原版 640×480 坐标的界面用 OFFSET_640 平移到画面中央。
+// 坐标为逻辑像素。高度仍是 600，宽度按 16:9 取 1067。原版 640×480 坐标的界面用 OFFSET_640 平移到画面中央。
 
 import type { Assets } from "./assets.ts";
 import type { Quad } from "./renderer.ts";
 
-export const OFFSET_640: [number, number] = [80, 60];
+/** 逻辑分辨率（界面座标、离屏场景都按这个画） */
+export const VIEW_W = 1067;
+export const VIEW_H = 600;
+/** 比原版 800 宽多出来的像素。贴在右缘的界面加上它。 */
+export const EDGE_X = VIEW_W - 800;
+/** 让原本以 x = 400 为水平中心的内容在更宽的画面里仍然居中。 */
+export const MID_X = EDGE_X / 2;
+/** 原版 640×480 坐标放到当前画面中央 */
+export const OFFSET_640: [number, number] = [(VIEW_W - 640) / 2, (VIEW_H - 480) / 2];
 
 // 原版文字调色（loadrealbin.h FontPal）
 export const FONT = {
@@ -37,9 +45,9 @@ export class Mouse {
   downAt = 0; // 左键按下的时刻（原版 mouseLeftPushTime 用）
   attach(canvas: HTMLCanvasElement) {
     const pos = (e: MouseEvent) => {
-      const r = canvas.getBoundingClientRect(); // 画布的像素数跟着显示大小变（fitView），滑鼠要换算成 800×600 的逻辑座标
-      this.x = (e.clientX - r.left) * (800 / r.width);
-      this.y = (e.clientY - r.top) * (600 / r.height);
+      const r = canvas.getBoundingClientRect(); // 画布的像素数跟着显示大小变（fitView），滑鼠要换算成逻辑座标
+      this.x = (e.clientX - r.left) * (VIEW_W / r.width);
+      this.y = (e.clientY - r.top) * (VIEW_H / r.height);
     };
     canvas.addEventListener("mousemove", pos);
     canvas.addEventListener("mousedown", (e) => {
@@ -219,13 +227,13 @@ export const FONT_FAMILY = `"Microsoft YaHei", "PingFang SC", "Hiragino Sans GB"
 
 /**
  * 画布的像素数跟着它在屏幕上的实际像素数走（CSS 大小 × devicePixelRatio，ResizeObserver 的 device-pixel-content-box，
- * 浏览器不支持时用 contentRect × devicePixelRatio），放大、缩小、高分屏都按实际像素画，不让浏览器拉伸 800×600 的画布。
+ * 浏览器不支持时用 contentRect × devicePixelRatio），放大、缩小、高分屏都按实际像素画，不让浏览器拉伸逻辑分辨率的画布。
  * 尺寸用 ResizeObserver 记下，避免每帧读布局；有上限（显卡纹理与 2D 画布每帧清屏重画的开销），超过就由浏览器再缩放。
  */
 const deviceSize = new WeakMap<HTMLCanvasElement, [number, number]>();
 function trackDeviceSize(canvas: HTMLCanvasElement, maxW: number, maxH: number): [number, number] {
   if (!deviceSize.has(canvas)) {
-    deviceSize.set(canvas, [800, 600]);
+    deviceSize.set(canvas, [VIEW_W, VIEW_H]);
     const set = (w: number, h: number) => deviceSize.set(canvas, [Math.max(1, Math.min(maxW, Math.round(w))), Math.max(1, Math.min(maxH, Math.round(h)))]);
     const ro = new ResizeObserver(([e]) => {
       const d = e.devicePixelContentBoxSize?.[0];
@@ -237,17 +245,17 @@ function trackDeviceSize(canvas: HTMLCanvasElement, maxW: number, maxH: number):
   return deviceSize.get(canvas)!;
 }
 
-/** WebGL 画布：场景在 Renderer 里按 800×600 画，再放大到这个大小 */
+/** WebGL 画布：场景在 Renderer 里按逻辑分辨率画，再放大到这个大小 */
 export function fitView(canvas: HTMLCanvasElement) {
   const [w, h] = trackDeviceSize(canvas, 4096, 3072);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
 }
 
-/** 2D 覆盖层：字与方框按实际像素画（800×600 的字被拉大后，字和 1 像素的黑色阴影会糊成重影），逻辑座标仍是 800×600 */
+/** 2D 覆盖层：字与方框按实际像素画（逻辑分辨率的字被拉大后，字和 1 像素的黑色阴影会糊成重影），逻辑座标仍是 VIEW_W×VIEW_H */
 export function fitOverlay(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
   const [w, h] = trackDeviceSize(canvas, 3200, 2400);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  ctx.setTransform(canvas.width / 800, 0, 0, canvas.height / 600, 0, 0);
+  ctx.setTransform(canvas.width / VIEW_W, 0, 0, canvas.height / VIEW_H, 0, 0);
 }
 
 /** 把界面的文字与方框画到 2D 覆盖层。原版是字右下错开 1 像素的黑影；放大后错开的黑影在浅色背景上看起来像重影，
@@ -284,7 +292,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, ui: Ui) {
 }
 
 /**
- * 叠在画布上的 HTML 输入框（中文输入法要靠真实的输入框），位置用 800×600 逻辑坐标给出，随画布缩放。
+ * 叠在画布上的 HTML 输入框（中文输入法要靠真实的输入框），位置用逻辑坐标给出，随画布缩放。
  */
 export class InputBox {
   static live = new Set<InputBox>();
@@ -315,7 +323,7 @@ export class InputBox {
 
   layout() {
     const r = this.canvas.getBoundingClientRect(), p = this.canvas.parentElement!.getBoundingClientRect();
-    const k = r.width / 800; // 逻辑座标 → CSS 像素
+    const k = r.width / VIEW_W; // 逻辑座标 → CSS 像素
     const [x, y, w, h] = this.rect;
     Object.assign(this.el.style, {
       left: `${r.left - p.left + x * k}px`, top: `${r.top - p.top + y * k}px`,

@@ -1,0 +1,14 @@
+NPCCREATE
+# player warp menu
+
+{
+floorid=2000
+borncorner=69,62,69,62
+time=0
+createnum=1
+dir=4
+ignoreinvincible=1
+graphicname=16055
+name=×¥³è´«ËÍ
+enemy=npcgen_warpman|file:genout/playerwarp
+}

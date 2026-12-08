@@ -290,3 +290,64 @@ func TestPoolItemShop(t *testing.T) {
 		t.Fatalf("应存档：%+v", s)
 	}
 }
+
+// 渔村 70,67 的人口贩子卖两包玛蕾菲雅（24800 一代、24818 二代），标价是道具原价 0。
+func TestRenkouShop(t *testing.T) {
+	w, db, g := setup(t)
+	n := findNPC(t, w, "ItemShop", "ss_2000_70_67")
+	if n.floor != 2000 || n.x != 70 || n.y != 67 || n.name != "人口贩子" || n.sprite != 100451 || n.dir != 1 {
+		t.Fatalf("应在渔村 70,67，用玛蕾菲雅的形象朝左下：%s %d (%d,%d) 形象 %d 方向 %d", n.name, n.floor, n.x, n.y, n.sprite, n.dir)
+	}
+	f := g.Floors[2000]
+	if f == nil || !g.Tiles.Walkable(f, 70, 67) || !g.Tiles.Walkable(f, 69, 67) || !g.Tiles.Walkable(f, 70, 68) {
+		t.Fatal("人口贩子站的格子和西、南旁边应能走")
+	}
+	c, cl := besideNPC(t, w, db, "买家", n)
+	id := int(c.ID)
+	w.Talk(id, n.id)
+	menu, ok := find[*proto.ShopWindow](cl.take())
+	if !ok || menu.Mode != "menu" || menu.Title != "人口贩子" || !strings.Contains(menu.Msg, "要带哪一只") {
+		t.Fatalf("应打开人口贩子的选单：%+v", menu)
+	}
+	w.NpcWindowReply(id, n.id, menu.Seq, 0, "1")
+	buy, ok := find[*proto.ShopWindow](cl.take())
+	if !ok || buy.Mode != "buy" || len(buy.Items) != 2 || buy.Items[0].Price != 0 || buy.Items[1].Price != 0 {
+		t.Fatalf("应卖两包、标价 0：%+v", buy)
+	}
+	if !strings.Contains(buy.Items[0].Info, "一代") || !strings.Contains(buy.Items[1].Info, "二代") {
+		t.Fatalf("顺序应是一代、二代：%+v", buy.Items)
+	}
+	w.NpcWindowReply(id, n.id, buy.Seq, 0, "1|1")
+	cl.take()
+	w.NpcWindowReply(id, n.id, buy.Seq, 0, "2|1")
+	cl.take()
+	var slots []int
+	w.Do(func() {
+		e := w.players[id]
+		for i := data.EquipSlots; i < data.ItemSlots; i++ {
+			if it := e.inv[i]; it != nil && (it.ID == 24800 || it.ID == 24818) {
+				slots = append(slots, i)
+			}
+		}
+	})
+	if len(slots) != 2 {
+		t.Fatalf("应买到两包：%v", slots)
+	}
+	for _, slot := range slots {
+		w.ItemUse(id, slot, 0)
+		cl.take()
+	}
+	var got718, got401 bool
+	w.Do(func() {
+		for _, p := range w.players[id].pets.Pets {
+			if p == nil || p.Level != 79 || p.LimitLevel != 79 || p.Alloc != [4]int{50, 50, 50, 50} || p.Owner != c.ID {
+				continue
+			}
+			got718 = got718 || p.TempNo == 718
+			got401 = got401 || p.TempNo == 401
+		}
+	})
+	if !got718 || !got401 {
+		t.Fatal("两包应开出满灵石 79 级的一代和二代")
+	}
+}

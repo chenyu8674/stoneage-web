@@ -22,7 +22,8 @@ const (
 	seqLuckyMan    = 261 // CHAR_WINDOWTYPE_WINDOWPETSHOP_START（原版占卜师借用这个编号）
 	seqCharmStart  = 282 // CHAR_WINDOWTYPE_CHARM_*
 	seqCharmEnd    = 283
-	seqNone        = -1 // 原版用 -1 发的说明窗口，回传不处理
+	seqCharmReset  = 284 // 渔村医院美容师的「重置属性」确认
+	seqNone        = -1  // 原版用 -1 发的说明窗口，回传不处理
 )
 
 // gbkWidth 是字串在原版（GBK）里的字节宽：全角 2、半角 1。
@@ -228,27 +229,59 @@ func charmCost(c *store.Character) int {
 
 const charmTitle = "　　　　         美容师      "
 
+// 其它村子的美容师仍是原来的两项。玛丽娜丝医院（楼层 2005，19,15）多一项「重置属性」。
+// 第 4 行起可点：1 给我魅力、2 重置属性、3 什么也不做。
+const charmMenu = "4\n 　　　       美容师     \n\n 　欢迎光临，今天要做什麽呢？\n \n\n　　　　《　给我魅力　》 \n\n　　　　《 什麽也不做 》 "
+const charmMenuReset = "4\n 　　　       美容师     \n\n 　欢迎光临，今天要做什麽呢？\n\n　　　　《　给我魅力　》\n　　　　《　重置属性　》\n　　　　《 什麽也不做 》"
+
+// marinaCharm 是玛丽娜丝渔村医院里的美容师。
+func marinaCharm(n *entity) bool {
+	return n != nil && n.floor == 2005 && n.x == 19 && n.y == 15 && n.npc != nil && n.npc.Function == "Charm"
+}
+
 func (w *World) charmOpen(p, n *entity) {
 	if !faceToFace(n, p, 2) && !inFront(p, n, 1) {
 		return
 	}
-	w.sendWindow(p, n, "select", 0, seqCharmStart, "4\n 　　　       美容师     \n\n 　欢迎光临，今天要做什麽呢？\n \n\n　　　　《　给我魅力　》 \n\n　　　　《 什麽也不做 》 ")
+	menu := charmMenu
+	if marinaCharm(n) {
+		menu = charmMenuReset
+	}
+	w.sendWindow(p, n, "select", 0, seqCharmStart, menu)
+}
+
+// charmOffer 是选「给我魅力」后的报价（是 / 否）。
+func (w *World) charmOffer(p, n *entity) {
+	c := &p.char
+	if cost := charmCost(c); cost < 0 {
+		w.sendWindow(p, n, "message", BtnOK, seqCharmEnd, charmTitle+"\n\n　　　　你的魅力真是完美\n\n　　　请永远保持你的魅力唷。")
+	} else {
+		w.sendWindow(p, n, "message", BtnYesNo, seqCharmEnd, fmt.Sprintf(charmTitle+
+			"\n　现在,千禧特惠价实施中??\n\n 要将你的魅力上升五点的话\n　　　　需要%6d的stone唷！\n\n　　　即使这样也可以吗？", cost))
+	}
 }
 
 // charmReply 是 NPC_CharmWindowTalked：选"给我魅力"报价（是 / 否），按"是"付钱，魅力 +5（最多 100）。
+// 渔村医院的美容师还可以把四项属性换成可分配点数。
 func (w *World) charmReply(p, n *entity, seq, button int, sel string) {
 	if max(abs(n.x-p.x), abs(n.y-p.y)) > 2 {
 		return
 	}
 	c := &p.char
 	switch {
-	case seq == seqCharmStart && data.Atoi(sel) == 2:
-		if cost := charmCost(c); cost < 0 {
-			w.sendWindow(p, n, "message", BtnOK, seqCharmEnd, charmTitle+"\n\n　　　　你的魅力真是完美\n\n　　　请永远保持你的魅力唷。")
-		} else {
-			w.sendWindow(p, n, "message", BtnYesNo, seqCharmEnd, fmt.Sprintf(charmTitle+
-				"\n　现在,千禧特惠价实施中??\n\n 要将你的魅力上升五点的话\n　　　　需要%6d的stone唷！\n\n　　　即使这样也可以吗？", cost))
+	case seq == seqCharmStart && marinaCharm(n) && data.Atoi(sel) == 1:
+		w.charmOffer(p, n)
+	case seq == seqCharmStart && marinaCharm(n) && data.Atoi(sel) == 2:
+		if p.fight != nil {
+			w.sendWindow(p, n, "message", BtnOK, seqCharmReset, charmTitle+"\n\n　　战斗中不能重置属性。")
+			return
 		}
+		w.sendWindow(p, n, "message", BtnYesNo, seqCharmReset, charmTitle+"\n\n　　要把体力、腕力、耐力、速度\n　　全部换成可分配的点数吗？")
+	case seq == seqCharmStart && !marinaCharm(n) && data.Atoi(sel) == 2:
+		w.charmOffer(p, n)
+	case seq == seqCharmReset && button == BtnYes && marinaCharm(n):
+		w.charmReset(p, n)
+		return
 	case seq == seqCharmEnd && button == BtnYes:
 		cost := charmCost(c)
 		if cost < 0 {
@@ -263,6 +296,24 @@ func (w *World) charmReply(p, n *entity, seq, button int, sel string) {
 		w.itemsChanged(p)             // 金钱、状态、存档
 		w.sendWindow(p, n, "message", BtnOK, seqCharmEnd, charmTitle+"\n\n 　嗯,这样你的魅力就上升罗！\n\n"+charmLine(c.Sprite))
 	}
+}
+
+// charmReset 把体力、腕力、耐力、速度清成 0，点数加回可分配点数。当前能力按新的四围重算。
+func (w *World) charmReset(p, n *entity) {
+	c := &p.char
+	sum := c.Vital + c.Str + c.Tgh + c.Dex
+	if sum == 0 {
+		w.sendWindow(p, n, "message", BtnOK, seqCharmReset, charmTitle+"\n\n　　你的四项属性已经是零。")
+		return
+	}
+	c.Points += sum
+	c.Vital, c.Str, c.Tgh, c.Dex = 0, 0, 0, 0
+	if maxHP, _ := w.maxHPMP(p); c.HP >= 0 && c.HP > maxHP {
+		c.HP = maxHP
+	}
+	w.sendStatus(p)
+	w.saveProgress(p)
+	w.sendWindow(p, n, "message", BtnOK, seqCharmReset, charmTitle+"\n\n　　属性已经重置。\n　　点数可以重新分配了。")
 }
 
 // charmLine：按形象种类（char_data.c 的 CHAR_IMAGETYPE_*）说不同的话。玩家形象 100000 + 20k + 5j：

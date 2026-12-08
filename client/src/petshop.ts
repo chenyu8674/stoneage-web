@@ -4,7 +4,7 @@
 //                 技能清单 → 要让谁学 → 要在哪一格 → "让[宠物]将[技能]学起来吗？" → 回传 "第几个技能|第几只|第几格|价格"
 // 窗口座标照原版 800×600（_NEW_RESOMODE）。
 
-import { FONT, Ui, measure } from "./ui.ts";
+import { FONT, Ui, VIEW_H, VIEW_W, measure } from "./ui.ts";
 import type { PetInfo, S2CNpcWindow } from "./proto.gen.ts";
 
 const CG = {
@@ -38,7 +38,7 @@ const petName = (p: PetInfo) => p.freeName || p.name;
  * 按钮照窗口的按钮位元排在底下。Esc 关掉不回传。
  */
 export function drawPetSelect(ui: Ui, win: S2CNpcWindow, pets: PetInfo[], reply: (button: number, data: string) => void, esc: boolean) {
-  const W = 7, H = 5, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+  const W = 7, H = 5, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
   ui.window(x, y, W, H, "npc-win");
   ui.text(x + 54, y + 21, "＝＝＝         请选择宠物         ＝＝＝", FONT.WHITE);
   [...pets].sort((a, b) => a.slot - b.slot).forEach((p, k) => {
@@ -101,7 +101,7 @@ export class PetSkillShop {
   /** 画一帧；选完时用 send 送出回传的资料，关掉窗口时 win 变成 null */
   draw(ui: Ui, esc: boolean, gold: number, pets: PetInfo[], send: (data: string) => void) {
     if (!this.win) return;
-    ui.hitBox(0, 0, 800, 600, "modal-block", false);
+    ui.hitBox(0, 0, VIEW_W, VIEW_H, "modal-block", false);
     if (esc) { this.close(); return; }
     switch (this.step) {
       case "list": this.drawList(ui, gold); break;
@@ -113,7 +113,7 @@ export class PetSkillShop {
 
   /** skillShopWindow1：432×428，每页 8 个技能与价格，滑鼠停在某个技能上显示说明；钱不够的标灰、不能选 */
   private drawList(ui: Ui, gold: number) {
-    const w = 432, h = 428, x = (800 - w) / 2, y = (600 - h) / 2;
+    const w = 432, h = 428, x = (VIEW_W - w) / 2, y = (600 - h) / 2;
     ui.image(CG.SKILLSHOP_WIN, x + w / 2, y + h / 2);
     ui.text(x + (w - measure(this.title)) / 2, y + 18, this.title, FONT.WHITE);
     this.msg.forEach((l, i) => ui.text(x + 18, y + 48 + i * 18, l, FONT.WHITE));
@@ -138,7 +138,7 @@ export class PetSkillShop {
 
   /** skillShopWindow2：7×5 格"要让谁学呢？"，点一只宠物；"回"回到清单 */
   private drawPets(ui: Ui, pets: PetInfo[]) {
-    const W = 7, H = 5, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+    const W = 7, H = 5, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
     ui.window(x, y, W, H);
     ui.text(x + 145, y + 25, "要让谁学呢？", FONT.WHITE);
     [...pets].sort((a, b) => a.slot - b.slot).forEach((p, j) => {
@@ -156,7 +156,7 @@ export class PetSkillShop {
   private drawSlots(ui: Ui, pets: PetInfo[], send: (data: string) => void) {
     const p = pets.find((x) => x.slot === this.pet - 1);
     if (!p) { if (this.canned) { send("-1"); this.close(); } else this.step = "pet"; return; }
-    const W = 5, H = 6, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+    const W = 5, H = 6, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
     ui.window(x, y, W, H);
     ui.text(x + 75, y + 33, "要在那个位置做呢？", FONT.WHITE);
     for (let i = 0; i < 7 && i < p.maxSkill; i++) {
@@ -177,7 +177,7 @@ export class PetSkillShop {
   private drawAsk(ui: Ui, pets: PetInfo[], send: (data: string) => void) {
     const p = pets.find((x) => x.slot === this.pet - 1), s = this.skills[this.sel];
     if (!p || !s) { this.step = "list"; return; }
-    const W = 8, H = 2, x = (800 - W * 64) / 2, y = (600 - H * 48) / 2;
+    const W = 8, H = 2, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
     ui.window(x, y, W, H);
     ui.text(x + 20, y + 20, `让[${petName(p)}]将[${s.name}]`, FONT.WHITE);
     ui.text(x + 20, y + 40, "学起来吗？", FONT.WHITE);

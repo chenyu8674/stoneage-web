@@ -563,7 +563,7 @@ func (w *World) petTransmigrate(p *entity, slot int, seg string) string {
 			w.giveUpPet(p, i)
 		}
 	}
-	w.petReborn(p, pet, temp, work)
+	w.petReborn(p, pet, temp, work, m.Alloc)
 	w.sysMsg(p, pet.displayName()+" 接受了精灵王的祝福！", colorWhite)
 	for i := data.EquipSlots; i < data.ItemSlots; i++ {
 		if it := p.inv[i]; it != nil {
@@ -601,21 +601,65 @@ func petTransAns(total1, total2, lv, rank, tran int) int {
 	return min(ans, 200)
 }
 
-// petReborn 是 GetNewPet：成长率各加 −2..+2 当作新的 ALLOCPOINT，按总和定档次，再随机加 10 点，
-// 体腕耐敏 = 模板的初始成长次数 × 成长；变回 1 级、经验 0、技能栏 7 格、HP 补满、主人是自己、转生次数 +1。名字、技能照旧。
-func (w *World) petReborn(p *entity, pet *Pet, temp *data.EnemyTemp, work [4]int) {
-	for i := range work {
-		work[i] = max(0, work[i]+w.rnd.IntN(5)-2)
-	}
-	pet.Alloc = work
-	sum := work[0] + work[1] + work[2] + work[3]
-	pet.Rank = 5
+// petRankFromSum 是 GetNewPet 按四项成长总和定的档次。
+func petRankFromSum(sum int) int {
 	for i, lo := range []int{130, 100, 95, 85, 80, 0} {
 		if sum >= lo {
-			pet.Rank = i
-			break
+			return i
 		}
 	}
+	return 5
+}
+
+// petTransCap 是这种宠物转 times 次能到的最高档位：从模板满档（基础 +2）出发，
+// 每次都按满石玛蕾菲雅（50、50、50、50）和 130 级计算，对应项固定 +2。
+func petTransCap(base [4]int, rank, times int) [4]int {
+	pa := base
+	for n := 0; n < times; n++ {
+		ma := [4]int{50, 50, 50, 50}
+		total1, total2 := 0, 0
+		for i := range ma {
+			total1 += ma[i]
+			total2 += max(1, pa[i])
+		}
+		total1 = min(150, total1)
+		ans := petTransAns(total1, total2, 130, rank, n)
+		den := total1 + total2*4
+		var work [4]int
+		for i := range work {
+			work[i] = max(0, ans*(ma[i]+max(1, pa[i])*4)/den+marefiaTransDelta(ma[i]))
+		}
+		pa = work
+		rank = petRankFromSum(work[0] + work[1] + work[2] + work[3])
+	}
+	return pa
+}
+
+// marefiaTransDelta：玛蕾菲雅这一项落在哪一档，宠物对应项就固定加多少。50 及以上都是 +2。
+func marefiaTransDelta(v int) int {
+	switch {
+	case v >= 50:
+		return 2
+	case v >= 40:
+		return 1
+	case v >= 30:
+		return 0
+	case v >= 20:
+		return -1
+	default:
+		return -2
+	}
+}
+
+// petReborn 是 GetNewPet：四项成长按玛蕾菲雅对应项加减（0～19 为 −2，20～29 为 −1，30～39 为 0，40～49 为 +1，50 为 +2），
+// 当作新的 ALLOCPOINT，按总和定档次，再随机加 10 点，
+// 体腕耐敏 = 模板的初始成长次数 × 成长；变回 1 级、经验 0、技能栏 7 格、HP 补满、主人是自己、转生次数 +1。名字、技能照旧。
+func (w *World) petReborn(p *entity, pet *Pet, temp *data.EnemyTemp, work, marefia [4]int) {
+	for i := range work {
+		work[i] = max(0, work[i]+marefiaTransDelta(marefia[i]))
+	}
+	pet.Alloc = work
+	pet.Rank = petRankFromSum(work[0] + work[1] + work[2] + work[3])
 	for i := 0; i < 10; i++ {
 		work[w.rnd.IntN(4)]++
 	}

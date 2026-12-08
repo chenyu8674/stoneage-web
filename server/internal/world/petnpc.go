@@ -1,6 +1,7 @@
 package world
 
 import (
+	"math"
 	"strings"
 
 	"sa/server/internal/battle"
@@ -131,11 +132,60 @@ func (w *World) exGetPet(p *entity, spec string, mode int) bool {
 		return false
 	}
 	pet := w.petFromEnemy(en)
+	if en.ID == marefiaEnemy {
+		w.fullMarefia(p, pet) // 转生任务直接给喂满并做完对话的 79 级
+	}
 	pet.EventPet = mode == 0
 	w.addPet(p, pet)
 	w.sysMsg(p, "拿到"+pet.Name+"。", colorWhite)
 	w.petsChanged(p)
 	return true
+}
+
+// marefiaEnemy 是愿藏的祖母 GetPet 的那只（一代玛蕾菲雅，模板 718）。
+const marefiaEnemy = 1479
+
+// 两个玛蕾菲雅宠物包（ITEM_MysteriousGift）：24800 开一代 1479，24818 开二代 2547。
+const (
+	marefiaPack1 = 24800
+	marefiaPack2 = 24818
+)
+
+// marefiaStoneMax 是 ITEM_useOtherEditBase 的 maxnums：四项成长率各喂到 50，74 级起不能再喂。
+const marefiaStoneMax = 50
+
+// fullMarefia 把刚领到的玛蕾菲雅换成算好的满级：1 级时成长率喂到上限，再升到对话能开到的 79 级。
+// 灵石只改成长率（CHAR_ALLOCPOINT），不改当时的体腕耐敏，档次保持喂石前的档（原版喂完也不重算档次）。
+// 1 级数值与之后每级的加点都用原版随机量的平均值：成长率 ±0、每级 10 点随机各 2.5、档次倍率取中间。
+// 主人记成领取的人，否则精灵王不认这只（「并不是你的」）。
+func (w *World) fullMarefia(p *entity, pet *Pet) {
+	t := w.game.Battle.Temps[pet.TempNo]
+	if t == nil || (pet.TempNo != transPetRebel && pet.TempNo != transPetRebl2) {
+		return
+	}
+	rank := data.EnemyRank(t)
+	if rank < 0 || rank > 5 {
+		rank = 0
+	}
+	f := float64(rankRand[rank][0]+rankRand[rank][1]) / 2 * 0.01
+	const levels = 78 // 1 级喂满后升到 79，共 78 次 CHAR_PetLevelUp
+	var born, now [4]int
+	for i := range born {
+		base := float64(t.InitNum) * (float64(t.Base[i]) + 2.5)
+		gain := (float64(marefiaStoneMax) + 2.5) * f
+		born[i] = int(math.Round(base))
+		now[i] = int(math.Round(base + float64(levels)*gain))
+	}
+	pet.Alloc = [4]int{marefiaStoneMax, marefiaStoneMax, marefiaStoneMax, marefiaStoneMax}
+	pet.Rank = rank
+	pet.Vital, pet.Str, pet.Tgh, pet.Dex = now[0], now[1], now[2], now[3]
+	pet.Born = &[4]int{born[0], born[1], born[2], born[3]}
+	pet.Level, pet.LimitLevel, pet.GetLevel, pet.Exp = 79, 79, 1, 0
+	pet.Owner = p.char.ID
+	for i := 0; i < levels; i++ {
+		pet.addVariableAI(battle.AIFixPetLevelUp)
+	}
+	pet.HP = w.petMaxHP(pet)
 }
 
 // petFromEnemy 是 ENEMY_createPetFromEnemyIndex：等级在敌人的等级范围里随机，成长照 ENEMY_createEnemy，HP 补满，

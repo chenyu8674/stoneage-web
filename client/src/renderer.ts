@@ -1,8 +1,10 @@
 // WebGL2 精灵渲染：8 位页（R8UI 下标 + 调色板纹理查色）与 RGBA 页，连续使用同一纹理的图合成一次绘制。
 // 加载约束见 h5/CLAUDE.md"资源格式规格" 10.5：必须关闭色彩空间转换与预乘。
-// 清晰度：场景永远按逻辑分辨率 800×600 画进离屏纹理（像素画一个像素对一个纹素），再按画布的实际像素数（CSS 大小 × devicePixelRatio，
+// 清晰度：场景永远按逻辑分辨率（ui.ts 的 VIEW_W×VIEW_H）画进离屏纹理（像素画一个像素对一个纹素），再按画布的实际像素数（CSS 大小 × devicePixelRatio，
 // main.ts 的 fitView）用"锐利的双线性"放大到画布：像素内部不插值、只在相邻像素的交界处用一个屏幕像素过渡，
-// 非整数倍放大时既不糊也没有宽窄不一的像素；缩小时退化成双线性（近似面积平均），比浏览器把 800×600 的画布拉伸要清楚。
+// 非整数倍放大时既不糊也没有宽窄不一的像素；缩小时退化成双线性（近似面积平均），比浏览器把逻辑分辨率的画布拉伸要清楚。
+
+import { VIEW_H, VIEW_W } from "./ui.ts";
 
 export interface Texture { tex: WebGLTexture; indexed: boolean; w: number; h: number; }
 export interface Quad { tex: Texture; x: number; y: number; u: number; v: number; w: number; h: number; }
@@ -22,7 +24,7 @@ const FS_RGBA = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uPage;
 void main(){ vec4 c = texelFetch(uPage, ivec2(vUv), 0); if (c.a == 0.) discard; o = c; }`;
 
-const SCENE_W = 800, SCENE_H = 600; // 逻辑分辨率（界面座标）
+const SCENE_W = VIEW_W, SCENE_H = VIEW_H; // 逻辑分辨率（界面座标）
 const VS_BLIT = `#version 300 es
 in vec2 aPos; out vec2 vUv;
 void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0., 1.); }`;
@@ -50,7 +52,7 @@ export class Renderer {
   private verts = new Float32Array(4096 * FLOATS_PER_QUAD); // 不够时加倍
   private vboSize = 0;
   private palette: Texture | null = null;
-  private fbo: WebGLFramebuffer;      // 800×600 的离屏场景
+  private fbo: WebGLFramebuffer;      // 逻辑分辨率的离屏场景
   private scene: WebGLTexture;
   private blit: { p: WebGLProgram; vao: WebGLVertexArrayObject; uTex: WebGLUniformLocation | null; uSize: WebGLUniformLocation | null };
   paletteA = 0;

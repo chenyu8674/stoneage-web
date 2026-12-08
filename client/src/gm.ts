@@ -6,7 +6,7 @@
 
 import type { GmEntry, GmItem, PetInfo, S2CGmDetail, S2CStatus } from "./proto.gen.ts";
 import { ANIM, findAction, type Assets } from "./assets.ts";
-import { FONT, InputBox, measure, wrapBytes, type Ui } from "./ui.ts";
+import { FONT, InputBox, VIEW_W, measure, wrapBytes, type Ui } from "./ui.ts";
 
 export interface GmHost {
   ui: Ui;
@@ -19,7 +19,7 @@ export interface GmHost {
   pets(): PetInfo[];                  // 参数种类 pet
 }
 
-const W = 9, H = 9; // 576×432
+const W = 10, H = 9; // 640×432
 const ROW = 22;
 const PICK_ROWS = 10;
 const PICK_TITLE: Record<string, string> = { item: "选择道具", enemy: "选择敌人（给宠物）", player: "选择玩家", skill: "选择宠物技能" };
@@ -110,7 +110,7 @@ export class GmWindow {
 
   private removeBoxes() { for (const b of this.boxes) b?.remove(); this.boxes = []; }
 
-  private origin(): [number, number] { return [(800 - W * 64) / 2, (600 - H * 48) / 2]; }
+  private origin(): [number, number] { return [(VIEW_W - W * 64) / 2, (600 - H * 48) / 2]; }
 
   private groups(): string[] { return [...new Set(this.items.map((i) => i.group)), PLAYERS_TAB, HIST_TAB]; }
 
@@ -224,7 +224,7 @@ export class GmWindow {
 
   private pickerFrame(x: number, y: number) {
     const ui = this.host.ui, p = this.picker!;
-    // 在分页那一排下面（y + 66）靠左开一个 5×7 的清单窗口（盖住指令列表），右边 4×7 是滑鼠停着那一项的详情
+    // 在分页那一排下面（y + 66）靠左开一个 5×7 的清单窗口（盖住指令列表），右边是滑鼠停着那一项的详情
     const px = x + 8, py = y + 66, pw = 5 * 64;
     ui.window(px, py, 5, 7, "gm-pick");
     ui.text(px + 24, py + 20, PICK_TITLE[p.kind] ?? "选择", FONT.YELLOW);
@@ -269,10 +269,10 @@ export class GmWindow {
     this.detailFrame(px + pw, py);
   }
 
-  /** 详情窗口（4×7）：上面是图（道具的图、宠物与玩家的站立动画），下面是服务端给的几行字 */
+  /** 详情窗口：比五格窄一截，刚好放下成长和掉落。上面是图，下面是服务端给的几行字。 */
   private detailFrame(dx: number, dy: number) {
-    const ui = this.host.ui, h = this.hover, cx = dx + 128;
-    ui.window(dx, dy, 4, 7, "gm-detail");
+    const ui = this.host.ui, h = this.hover, dw = 288, cx = dx + dw / 2;
+    this.detailWindow(dx, dy, dw, 7);
     const d = h ? this.details.get(`${h.kind}:${h.id}`) : undefined;
     if (!h) { wrapBytes("滑鼠移到清单上的一项，这里显示它的图与详情。", 28).forEach((l, i) => ui.text(dx + 18, dy + 24 + i * 18, l, FONT.GRAY)); return; }
     if (!d) { ui.text(dx + 18, dy + 24, "读取中…", FONT.GRAY); return; }
@@ -294,11 +294,24 @@ export class GmWindow {
       }
     }
     const lines: [string, string][] = [];
-    d.lines.forEach((l, i) => wrapBytes(l, 30).forEach((w) => lines.push([w, i === 0 ? FONT.YELLOW : FONT.WHITE])));
+    d.lines.forEach((l, i) => {
+      const color = i === 0 ? FONT.YELLOW : l.startsWith("成长 ") ? FONT.AQUA : FONT.WHITE;
+      wrapBytes(l, 35).forEach((w) => lines.push([w, color]));
+    });
     const rows = Math.floor((dy + 7 * 48 - 14 - ty) / 17);
     lines.slice(0, rows).forEach(([l, c], i) => ui.text(dx + 18, ty + i * 17, l, c));
-    if (lines.length > rows) ui.text(dx + 4 * 64 - 30, dy + 7 * 48 - 28, "…", FONT.YELLOW);
+    if (lines.length > rows) ui.text(dx + dw - 30, dy + 7 * 48 - 28, "…", FONT.YELLOW);
+  }
 
+  /** 九宫格窗口，宽度可以不是 64 的整数倍。左右两格钉在边上，中间三格稍微叠上。 */
+  private detailWindow(x: number, y: number, w: number, rows: number) {
+    const ui = this.host.ui, base = 26001, cols = 5;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const row = j === 0 ? 0 : j === rows - 1 ? 6 : 3;
+      const col = i === 0 ? 0 : i === cols - 1 ? 2 : 1;
+      ui.image(base + row + col, x + 32 + i * (w - 64) / (cols - 1), y + 24 + j * 48);
+    }
+    ui.hitBox(x, y, x + w, y + rows * 48, "gm-detail", false);
   }
 
   // ---------------- 每帧 ----------------

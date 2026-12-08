@@ -1,0 +1,14 @@
+NPCCREATE
+# marina village nurse
+
+{
+floorid=2000
+borncorner=63,61,63,61
+time=0
+createnum=1
+dir=4
+ignoreinvincible=1
+graphicname=16012
+name=ÂêÀöÄÈË¿µÄ»¤Ê¿
+enemy=npcgen_winhealer|10|0.5|2.0|2
+}

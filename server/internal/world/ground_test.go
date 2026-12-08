@@ -149,3 +149,42 @@ func TestGroundPet(t *testing.T) {
 		}
 	})
 }
+
+// 道具表里没有的编号仍出现在背包里，丢掉后从栏位清掉，不放到地上。
+func TestUnknownItemDrop(t *testing.T) {
+	w, _, a, _, cla, _, _ := groundPair(t)
+	const bad = 99999991
+	w.Do(func() {
+		e := w.players[a]
+		e.inv[data.EquipSlots] = &Item{ID: bad}
+		e.inv[data.SlotHead] = &Item{ID: bad + 1}
+		w.sendInventory(e)
+	})
+	inv, ok := find[*proto.Inventory](cla.take())
+	if !ok {
+		t.Fatal("应送出背包")
+	}
+	names := map[int]string{}
+	for _, it := range inv.Items {
+		names[it.Slot] = it.Name
+	}
+	if names[data.EquipSlots] != "不明道具" || names[data.SlotHead] != "不明道具" {
+		t.Fatalf("不明编号应显示成不明道具：%v", names)
+	}
+	w.ItemDrop(a, data.EquipSlots)
+	w.ItemDrop(a, data.SlotHead)
+	if !strings.Contains(fmtMsgs(cla.take()), "不明道具 消灭了。") {
+		t.Fatal("丢掉不明道具应有提示")
+	}
+	w.Do(func() {
+		e := w.players[a]
+		if e.inv[data.EquipSlots] != nil || e.inv[data.SlotHead] != nil {
+			t.Fatal("不明道具应离开栏位")
+		}
+		for _, o := range w.floors[e.floor] {
+			if o.kind == "item" && o.ground != nil && o.ground.item != nil && o.ground.item.ID >= bad {
+				t.Fatal("不明道具不应放到地上")
+			}
+		}
+	})
+}
