@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,12 @@ func main() {
 	}
 	log.Info("原版数据已加载", "floors", len(game.Floors), "tileAttrs", len(game.Tiles), "warnings", len(game.Warnings), "took", time.Since(start))
 
+	if dir := filepath.Dir(cfg.DB); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Error("建立数据库目录失败", "dir", dir, "err", err)
+			os.Exit(1)
+		}
+	}
 	db, err := store.OpenSQLite(cfg.DB)
 	if err != nil {
 		log.Error("打开数据库失败", "err", err)

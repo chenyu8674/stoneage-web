@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -95,10 +96,28 @@ func (s *Server) line(id int) *Line {
 	return nil
 }
 
+// wsOriginPatterns 是允许连上 /ws 的来源。
+// 库默认只放行 Origin 的主机和请求的 Host 相同的连接。云端反代会把 Host 换成平台自己的地址，
+// 浏览器带来的 Origin 仍是玩家打开的那个网址，两者对不上就会被拒。
+// 浏览器无法伪造 Sec-Fetch-Site：只有同源页面或玩家直接打开时才把这个 Origin 加进名单，别的网站连不上。
+func wsOriginPatterns(r *http.Request, configured []string) []string {
+	out := append([]string{}, configured...)
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+	default:
+		return out
+	}
+	u, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil || u.Host == "" || strings.EqualFold(u.Host, r.Host) {
+		return out
+	}
+	return append(out, u.Host)
+}
+
 // ServeHTTP 处理 /ws 的 WebSocket 升级。
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// permessage-deflate：服务端送的 JSON（地图、宠物栏、道具栏）压完只剩两三成；浏览器都支持，不支持的会退回不压
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.Origins, CompressionMode: websocket.CompressionContextTakeover})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: wsOriginPatterns(r, s.Origins), CompressionMode: websocket.CompressionContextTakeover})
 	if err != nil {
 		return
 	}

@@ -1,0 +1,8 @@
+{
+  "name": "stoneage-web",
+  "private": true,
+  "scripts": {
+    "build": "node client/build.mjs",
+    "start": "cd server && go run ./cmd/saserver"
+  }
+}

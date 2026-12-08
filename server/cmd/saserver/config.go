@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 // 文件里的相对路径都以 config.yaml 所在的目录为准。
 type Config struct {
-	Warnings []string `yaml:"-"` // 读设定时发现的问题（写错层级、不认得的项目），开机时记进日志
+	Warnings []string    `yaml:"-"`       // 读设定时发现的问题（写错层级、不认得的项目），开机时记进日志
 	Addr     string      `yaml:"addr"`    // 监听地址
 	Data     string      `yaml:"data"`    // 原版 gmsv 数据（含 map/ 与 npc/）
 	DB       string      `yaml:"db"`      // SQLite 数据库文件
@@ -115,7 +116,8 @@ func defaultConfig() Config {
 
 // findConfig 先找当前目录的 config.yaml，再找执行档上一层（bin/ 的上一层就是 h5/）。
 func findConfig() (string, error) {
-	cands := []string{"config.yaml"}
+	// 从 server/ 目录 go run 时，设定档在上一级。
+	cands := []string{"config.yaml", filepath.Join("..", "config.yaml")}
 	if exe, err := os.Executable(); err == nil {
 		cands = append(cands, filepath.Join(filepath.Dir(exe), "..", "config.yaml"))
 	}
@@ -214,5 +216,20 @@ func loadConfig() (Config, string, error) {
 	if _, err := cfg.Rules.world(); err != nil {
 		return cfg, path, err
 	}
+	applyCloud(&cfg)
 	return cfg, path, nil
+}
+
+// applyCloud 在设定了 PORT 时改听所有网卡。云端平台把流量转到这个端口，本机直接跑则仍用设定档里的 addr。
+func applyCloud(cfg *Config) {
+	port := strings.TrimSpace(os.Getenv("PORT"))
+	if port == "" {
+		return
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		cfg.Warnings = append(cfg.Warnings, "PORT 不是可用端口，仍用设定档里的 addr")
+		return
+	}
+	cfg.Addr = "0.0.0.0:" + port
 }

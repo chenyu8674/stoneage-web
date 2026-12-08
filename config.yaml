@@ -1,7 +1,7 @@
 # saserver 的设定。相对路径以本文件所在的目录为准。
 # 同目录的 config.local.yaml 里写的项目会盖掉这里的。
 
-addr: 127.0.0.1:8800      # 监听地址；要让别的机器连进来就改成 0.0.0.0:8800
+addr: 127.0.0.1:8800      # 监听地址；要让别的机器连进来就改成 0.0.0.0:8800。云端设定了 PORT 时改听 0.0.0.0:$PORT
 data: gamedata            # 原版服务端数据（map/、npc/、item/、battle/……）
 db: bin/saserver.db       # SQLite 数据库（账号、角色、家族……），第一次启动时建立
 assets: assets            # 从原客户端导出的资源（tools/asset-export）
