@@ -2,6 +2,6 @@
   "name": "stone-age",
   "private": true,
   "scripts": {
-    "build": "node -e \"process.stdout.write('ok\\n')\""
+    "build": "node -e \"require('fs').mkdirSync('public',{recursive:true})\""
   }
 }
