@@ -12,8 +12,8 @@
 6|ENDEV=6|哥亚山小猪传情任务(一)|已完成
 7|NOWEV=7&ENDEV!=8,ENDEV=7&ENDEV!=8,NOWEV=8&ENDEV!=8|哥亚山小猪传情任务(二)|进行中
 7|ENDEV=8|哥亚山小猪传情任务(二)|已完成
-8|NOWEV=9&ENDEV!=11,NOWEV=10&ENDEV!=11,NOWEV=11&ENDEV!=11|梦德洞窟|进行中
-8|ENDEV=11|梦德洞窟|已完成
+8|NOWEV=9&ENDEV!=9,NOWEV=10&ENDEV!=9,NOWEV=11&ENDEV!=9,ENDEV=10&ENDEV!=9,ENDEV=11&ENDEV!=9,ENDEV=12&ENDEV!=9|梦德洞窟|进行中
+8|ENDEV=9|梦德洞窟|已完成
 9|NOWEV=13|老人萨顿的请求|进行中
 9|ENDEV=13|老人萨顿的请求|已完成
 10|NOWEV=15|恐龙博士(一)|进行中

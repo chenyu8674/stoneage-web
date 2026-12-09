@@ -323,23 +323,21 @@ func TestTransQuestHints(t *testing.T) {
 		catch = f.Name
 	}
 	q := ids()
-	if q[9101].ID != 0 || q[9102].State != "进行中" || !strings.Contains(q[9102].Hint, "守门人") || !strings.Contains(q[9102].Hint, "帖拉所伊朵（") || !strings.Contains(q[9102].Hint, "大地的守护兽（"+catch+"）") {
+	if q[9101].ID != 0 || q[9102].State != "进行中" || !strings.Contains(q[9102].Hint, "守门人") || !strings.Contains(q[9102].Hint, "帖拉所伊朵（") || !strings.Contains(q[9102].Hint, "抓守护兽（"+catch+"）") {
 		t.Fatalf("四个洞窟做齐应列找精灵王，并带到地下 6 楼抓守护兽：%v", q)
 	}
-	for _, bad := range []string{"琉璃", "碧青", "深红", "玄黄"} {
+	for _, bad := range []string{"琉璃", "碧青", "深红", "玄黄", "大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽"} {
 		if strings.Contains(q[9102].Hint, bad) {
-			t.Fatalf("守护兽不应指到四大洞窟：%s", q[9102].Hint)
+			t.Fatalf("不应再分守护兽类型或指到四大洞窟：%s", q[9102].Hint)
 		}
 	}
 	w.Do(func() {
-		for _, name := range []string{"大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽"} {
-			fl, x, y, _, _, ok := w.questWarpDest(name + "（" + catch + "）")
-			if !ok || fl != 32006 {
-				t.Fatalf("%s 应传到 32006：%d", name, fl)
-			}
-			if _, warp := g.WarpAt(fl, x, y); warp || !g.Tiles.Walkable(g.Floors[fl], x, y) {
-				t.Fatalf("%s 的落点不能是传送点或不能走：(%d,%d)", name, x, y)
-			}
+		fl, x, y, _, _, ok := w.questWarpDest("抓守护兽（" + catch + "）")
+		if !ok || fl != 32006 {
+			t.Fatalf("抓守护兽应传到 32006：%d", fl)
+		}
+		if _, warp := g.WarpAt(fl, x, y); warp || !g.Tiles.Walkable(g.Floors[fl], x, y) {
+			t.Fatalf("抓守护兽的落点不能是传送点或不能走：(%d,%d)", x, y)
 		}
 	})
 	w.Do(func() { w.players[id].char.Trans = 6 })

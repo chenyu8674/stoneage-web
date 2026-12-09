@@ -211,3 +211,205 @@ func hasChat(msgs []proto.Message, part string) bool {
 	}
 	return false
 }
+
+// 塔姆塔姆村药草：详情里应有咍罗山的医生，双击可传到他身边。
+func TestQuestWarpTamtamHerbDoctor(t *testing.T) {
+	w, db, _ := setup(t)
+	h := data.Hometowns[0]
+	c := newChar(t, db, "herbwarp", h.Floor, h.X, h.Y)
+	cl := &fakeClient{}
+	w.Enter(c, cl)
+	w.Do(func() {})
+	cl.take()
+	id := int(c.ID)
+
+	w.Do(func() {
+		e := w.players[id]
+		e.setEventNow(1)
+	})
+	w.QuestReq(id)
+	q, ok := find[*proto.QuestLog](cl.take())
+	if !ok {
+		t.Fatal("应收到任务日志")
+	}
+	hint := ""
+	for _, e := range q.Quests {
+		if e.ID == 1 && e.Hint != "" {
+			hint = e.Hint
+			break
+		}
+	}
+	if hint == "" {
+		t.Fatal("塔姆塔姆村药草进行中应有提示")
+	}
+	if !strings.Contains(hint, "咍罗山的医生") {
+		t.Fatalf("提示应包含咍罗山的医生：%s", hint)
+	}
+	target := ""
+	who, _, _ := strings.Cut(hint, "　还差：")
+	for _, seg := range strings.Split(who, "、") {
+		s := strings.TrimSpace(seg)
+		if strings.Contains(s, "咍罗山的医生") {
+			target = s
+			break
+		}
+	}
+	if target == "" {
+		t.Fatalf("找不到医生目标：%s", hint)
+	}
+	w.QuestWarp(id, target)
+	msgs := cl.take()
+	ef, ok := find[*proto.EnterFloor](msgs)
+	if !ok {
+		t.Fatalf("传送到医生应换地图：%v", warpChats(msgs))
+	}
+	if ef.Floor != 20105 {
+		t.Fatalf("应传到 20105，实际 %d %s", ef.Floor, ef.Name)
+	}
+}
+
+// 梦德洞窟（日志 8，事件 9/10/11）：除村姑外还应有卡坦的年轻人、盗贼、梦德（族长）可传送。
+func TestQuestWarpMondeCave(t *testing.T) {
+	w, db, _ := setup(t)
+	h := data.Hometowns[0]
+	c := newChar(t, db, "mondewarp", h.Floor, h.X, h.Y)
+	cl := &fakeClient{}
+	w.Enter(c, cl)
+	w.Do(func() {})
+	cl.take()
+	id := int(c.ID)
+
+	w.Do(func() {
+		e := w.players[id]
+		e.setEventNow(9)
+		e.setEventNow(10)
+		e.setEventNow(11)
+	})
+	w.QuestReq(id)
+	q, ok := find[*proto.QuestLog](cl.take())
+	if !ok {
+		t.Fatal("应收到任务日志")
+	}
+	hint := ""
+	for _, e := range q.Quests {
+		if e.ID == 8 && e.Hint != "" {
+			hint = e.Hint
+			break
+		}
+	}
+	if hint == "" {
+		t.Fatal("梦德洞窟进行中应有提示")
+	}
+	for _, name := range []string{"村姑", "卡坦的年轻人", "盗贼", "梦德（族长）"} {
+		if !strings.Contains(hint, name) {
+			t.Fatalf("提示应包含 %s：%s", name, hint)
+		}
+	}
+	if strings.Count(hint, "村姑（") < 2 {
+		t.Fatalf("应同时有柯尔克与霍特尔两位村姑：%s", hint)
+	}
+	who, _, _ := strings.Cut(hint, "　还差：")
+	for _, want := range []struct {
+		name  string
+		floor int
+	}{
+		{"盗贼", 100},
+		{"梦德（族长）", 11107},
+	} {
+		target := ""
+		for _, seg := range strings.Split(who, "、") {
+			s := strings.TrimSpace(seg)
+			if strings.Contains(s, want.name) {
+				target = s
+				break
+			}
+		}
+		if target == "" {
+			t.Fatalf("找不到目标 %s：%s", want.name, hint)
+		}
+		w.QuestWarp(id, target)
+		msgs := cl.take()
+		ef, ok := find[*proto.EnterFloor](msgs)
+		if !ok {
+			t.Fatalf("传送到 %s 应换地图：%v", want.name, warpChats(msgs))
+		}
+		if ef.Floor != want.floor {
+			t.Fatalf("%s 应传到 %d，实际 %d %s", want.name, want.floor, ef.Floor, ef.Name)
+		}
+	}
+}
+
+// 梦德洞窟：只交一块守护石（ENDEV=11）不算完成；两石都交还后找柯尔克村姑拿黄色大首饰（ENDEV=9）才算完成。
+func TestMondeCaveQuestLogState(t *testing.T) {
+	w, db, _ := setup(t)
+	h := data.Hometowns[0]
+	c := newChar(t, db, "mondestate", h.Floor, h.X, h.Y)
+	cl := &fakeClient{}
+	w.Enter(c, cl)
+	w.Do(func() {})
+	cl.take()
+	id := int(c.ID)
+
+	find8 := func() (state, hint string, ok bool) {
+		w.QuestReq(id)
+		q, found := find[*proto.QuestLog](cl.take())
+		if !found {
+			return "", "", false
+		}
+		for _, e := range q.Quests {
+			if e.ID == 8 {
+				return e.State, e.Hint, true
+			}
+		}
+		return "", "", false
+	}
+
+	w.Do(func() {
+		e := w.players[id]
+		e.setEventNow(9)
+		e.setEventNow(10)
+		e.setEventNow(11)
+	})
+	st, _, ok := find8()
+	if !ok || !strings.Contains(st, "进行") {
+		t.Fatalf("接任后应进行中：%q ok=%v", st, ok)
+	}
+
+	// 只交卡坦那块（ENDEV=11）：仍应进行中
+	w.Do(func() {
+		e := w.players[id]
+		e.setEventDone(11)
+		e.clearEventNow(11)
+	})
+	st, _, ok = find8()
+	if !ok || strings.Contains(st, "完成") {
+		t.Fatalf("只交一块石不应完成：%q ok=%v", st, ok)
+	}
+
+	// 两石都交还（ENDEV=10/11/12），还没领首饰：仍进行中，提示应能传到柯尔克村姑
+	w.Do(func() {
+		e := w.players[id]
+		e.setEventDone(10)
+		e.setEventDone(12)
+		e.clearEventNow(9)
+		e.clearEventNow(10)
+	})
+	st, hint, ok := find8()
+	if !ok || strings.Contains(st, "完成") {
+		t.Fatalf("两石交完未领首饰不应完成：%q ok=%v", st, ok)
+	}
+	if !strings.Contains(hint, "村姑") {
+		t.Fatalf("领首饰前提示应有村姑：%s", hint)
+	}
+
+	// 柯尔克村姑给黄色大首饰：ENDEV=9
+	w.Do(func() {
+		e := w.players[id]
+		e.setEventDone(9)
+	})
+	st, _, ok = find8()
+	if !ok || !strings.Contains(st, "完成") {
+		t.Fatalf("拿到黄色大首饰后应完成：%q ok=%v", st, ok)
+	}
+}
+

@@ -425,36 +425,18 @@ func (w *World) QuestReq(charID int) {
 	})
 }
 
-// spiritKingHint：漆黑洞窟·找精灵王转生。帖拉所伊朵和这一转要带的守护兽都写成「名字（楼层名）」，详情里可以双击传送。
-// 1～4 转按顺序要大地、水、火、风各一只，第 5 转四只都要（npc_transmigration.c 的模板 693..696）。
-// 这四只要在漆黑的洞窟地下 6 楼抓（转生地/水/火/风），不是四大洞窟里拦路的守护兽。
+// spiritKingHint：漆黑洞窟·找精灵王转生。帖拉所伊朵可双击传送；守护兽不按类型分列，统一一个「抓守护兽」传到地下 6 楼。
 func (w *World) spiritKingHint(e *entity) string {
-	type spot struct {
-		floor int
-		name  string
-	}
-	guardians := []spot{
-		{32006, "大地的守护兽"},
-		{32006, "水的守护兽"},
-		{32006, "火的守护兽"},
-		{32006, "风的守护兽"},
-	}
-	where := func(s spot) string {
-		name := s.name
-		if f := w.game.Floors[s.floor]; f != nil && f.Name != "" {
-			name += "（" + f.Name + "）"
+	_ = e
+	where := func(floor int, name string) string {
+		if f := w.game.Floors[floor]; f != nil && f.Name != "" {
+			return name + "（" + f.Name + "）"
 		}
 		return name
 	}
-	parts := []string{where(spot{32020, "帖拉所伊朵"})}
-	n := e.char.Trans
-	switch {
-	case n < 4:
-		parts = append(parts, where(guardians[n]))
-	case n == 4:
-		for _, g := range guardians {
-			parts = append(parts, where(g))
-		}
+	parts := []string{
+		where(32020, "帖拉所伊朵"),
+		where(32006, "抓守护兽"),
 	}
 	return strings.Join(parts, "、") + "　还差：吉鲁岛 (108,225) 的守门人放行、点数加完"
 }
@@ -484,7 +466,7 @@ func (w *World) questHintText(h string) string {
 	return strings.Join(out, "、")
 }
 
-// questHints：事件编号 → "NPC 名（楼层名）" 清单（最多 3 个）。看的是任务交换 NPC（ExChangeMan）参数里各段的 EventNo
+// questHints：事件编号 → "NPC 名（楼层名）" 清单（最多 5 个）。看的是任务交换 NPC（ExChangeMan）参数里各段的 EventNo
 // 与 EndSetFlg（这个 NPC 会把哪些事件设成做完）。算一次就记着。
 func (w *World) questHints() map[int]string {
 	if w.qhints != nil {
@@ -499,7 +481,7 @@ func (w *World) questHints() map[int]string {
 		if seen[id] == nil {
 			seen[id] = map[string]bool{}
 		}
-		if seen[id][where] || len(lists[id]) >= 3 {
+		if seen[id][where] || len(lists[id]) >= 5 {
 			return
 		}
 		seen[id][where] = true
@@ -553,7 +535,13 @@ func (w *World) questHints() map[int]string {
 	addNamed(20309, "不死鸟", 40)    // 深红洞窟：EVENT:NOWEV=40，EventNo 是 -1
 	addNamed(100, "姆哈萨", 41)      // 玄黄洞窟：刚接上只显示 41，姆哈萨的 EventNo 是 42
 	addNamed(11107, "梦德（族长）", 42) // 玄黄洞窟：接到 42 之后不再显示 41，族长就从提示里消失
+	addNamed(1300, "村姑", 9, 11, 12)             // 梦德洞窟：霍特尔村姑（交守护石）
+	addNamed(1200, "村姑", 10, 11, 12)            // 梦德洞窟：柯尔克村姑（两石交完领黄色大首饰，EndSetFlg:9）
+	addNamed(1400, "卡坦的年轻人", 9, 10)         // 梦德洞窟：9/10 段也能传去卡坦
+	addNamed(100, "盗贼", 9, 10, 11)              // 梦德洞窟：井边暗语传送员，进 11101
+	addNamed(11107, "梦德（族长）", 9, 10, 11)     // 梦德洞窟：拿两颗守护石，EventNo 是 -1
 	addNamed(8027, "洛林", 136)     // 泪之石：女戒换项链，EVENT:NOWEV=136，EventNo 是 -1
+	addNamed(20105, "咍罗山的医生", 1) // 塔姆塔姆村药草：拿哈罗的香草，EventNo 是 -1
 	w.qhints = map[int]string{}
 	for id, l := range lists {
 		w.qhints[id] = strings.Join(l, "、")
@@ -651,11 +639,9 @@ func (w *World) questWarpDest(hint string) (floor, x, y, dir int, label string, 
 	return
 }
 
-// guardianCatchDest：漆黑任务点的守护兽要去地下 6 楼抓。楼层名对上时，站到从地下 5 楼进来的落点旁边。
+// guardianCatchDest：漆黑任务的「抓守护兽」传到地下 6 楼。楼层名对上时，站到从地下 5 楼进来的落点旁边。
 func (w *World) guardianCatchDest(name, floorName string) (floor, x, y, dir int, ok bool) {
-	switch name {
-	case "大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽":
-	default:
+	if name != "抓守护兽" {
 		return
 	}
 	const catchFloor = 32006
