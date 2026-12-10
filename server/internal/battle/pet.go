@@ -48,7 +48,7 @@ func CaptureRate(a, d *Fighter) float64 {
 	if d.status[StSleep] > 0 {
 		per += 15
 	}
-	return math.Min(per, 99)
+	return math.Max(1, math.Min(per, 99))
 }
 
 // capture 是 BATTLE_Capture：目标不在就改抓对方随机一个（BATTLE_TargetAdjust）；
@@ -65,7 +65,7 @@ func (b *Battle) capture(f *Fighter, target int, ev *[]Event) {
 		if per > 0 {
 			per = math.Min(99, per+float64(f.CaptureUp)) // WORKMODCAPTURE（捕获之果等）
 		}
-		ok = per > 0 && b.rand(1, 100) < per
+		ok = per > 0 && b.rand(1, 100) <= per
 	}
 	f.CaptureUp = 0 // 捕捉一次后归零（battle_event.c）
 	if ok {

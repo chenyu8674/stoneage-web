@@ -798,7 +798,12 @@ export class BattleScreen {
         a.play(ANIM.STAND, now, true); a.dir = a.homeDir();
         t.gone = true;
         this.popup(a, now, { icon: CG.ICON_GET });
-        if (a.f.slot === this.me && !this.quick) this.host.captured(); // 抓到宠物的音乐（oft.cpp 8675：play_bgm(0)）
+        if (a.f.slot === this.me) {
+            if (!this.quick) this.host.captured() // 抓到宠物的音乐（oft.cpp 8675：play_bgm(0)）
+            if (this.host.aiSettings().capture && t.f.level === 1) {
+                this.host.chat(`捕获了 1 级 ${t.f.name}！`, FONT.PURPLE)
+            }
+        }
       }));
     } else {
       steps.push(this.waitStep(700, (now) => { this.popup(a, now, { icon: CG.ICON_FAIL }); a.play(ANGRY, now, true); }));
@@ -1242,7 +1247,10 @@ export class BattleScreen {
     }
     if (this.end) { this.host.finish(this.end); return; }
     if (this.menuAt === 0 && !(this.surprise === 2 && this.turns === 0)) this.openMenu(now);
-    if (this.menuAt > 0 && !this.sent) this.autoCommand();
+    if (this.menuAt > 0 && !this.sent && now - this.quickSentAt >= 51) {
+        this.quickSentAt = now
+        this.autoCommand()
+    }
     // "快速战斗中"的提示只在打得久的时候显示（等队友下指令、服务端慢）：一般一场几百毫秒就打完，
     // 一出现就消失看起来像弹窗闪了一下
     if (this.quickAt === 0) this.quickAt = now;
@@ -1252,6 +1260,7 @@ export class BattleScreen {
     ui.texts.push({ x: VIEW_W / 2, y: 44, text: label, color: FONT.YELLOW, align: "center" });
   }
   private quickAt = 0; // 快速战斗开始画的时刻
+  private quickSentAt = 0 // 快速战斗上次发指令的时刻（节流 ≥ 51ms，防撞服务端限速）
   private aiSaid = new Set<string>(); // 智能战斗这一场说过的话（每回合都缺补血时不要一直刷）
 
   private openMenu(now: number) {
@@ -1326,8 +1335,9 @@ export class BattleScreen {
       if (a.reversed && !a.dead) this.animAt(FX.REVERSE, a.x, a.y - 64, now); // BR：属性反转中（SPR_zokusei 循环）
     }
     for (const a of list) {
-      // 头顶名字始终显示：还站着的人写「名字 LV」，自己与自己的宠物是黄字
-      if (!a.dead) ui.texts.push({ x: Math.round(a.x), y: Math.round(a.y - 96), text: `${a.f.name} LV${a.f.level}`, color: a.f.slot === this.me || a.f.slot === this.me + 5 ? FONT.YELLOW : FONT.WHITE, align: "center" });
+      // 头顶名字始终显示：还站着的人写「名字 LV」，自己与自己的宠物是黄字，敌方 1 级宠是紫色
+      const nameColor = a.f.slot === this.me || a.f.slot === this.me + 5 ? FONT.YELLOW : a.f.slot >= 10 && a.f.level === 1 ? FONT.PURPLE : FONT.WHITE
+      if (!a.dead) ui.texts.push({ x: Math.round(a.x), y: Math.round(a.y - 96), text: `${a.f.name} LV${a.f.level}`, color: nameColor, align: "center" })
       // 异常状态动画（katino）
       if (a.status > 0 && !a.dead) this.animAt(STATUS_SPR[a.status], a.x, a.y - 64, now);
       // 头顶血条（HpMeterDisp）：己方与敌方都画；只有自己有黄线气条
@@ -1621,7 +1631,7 @@ export class BattleScreen {
     const cmd = smartChoose(s, {
       me: this.me, first: this.aiFirst, fighters: sf, inv: this.host.inventory().items, myAtk: this.host.myAtk(),
       pet: pet ? { name: pet.info.freeName || pet.info.name, atk: pet.info.atk, skills: pet.info.skills } : null,
-      capturePlace, noEscape: this.pvp || this.event, mem: this.host.aiMemory(),
+      capturePlace, petFull: this.petCount() >= 5, noEscape: this.pvp || this.event, mem: this.host.aiMemory(),
     });
     this.aiKey = cmd.key; this.aiPetKey = cmd.petKey;
     this.aiFirst = false;

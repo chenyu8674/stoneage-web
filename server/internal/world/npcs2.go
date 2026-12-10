@@ -234,9 +234,12 @@ const charmTitle = "　　　　         美容师      "
 const charmMenu = "4\n 　　　       美容师     \n\n 　欢迎光临，今天要做什麽呢？\n \n\n　　　　《　给我魅力　》 \n\n　　　　《 什麽也不做 》 "
 const charmMenuReset = "4\n 　　　       美容师     \n\n 　欢迎光临，今天要做什麽呢？\n\n　　　　《　给我魅力　》\n　　　　《　重置属性　》\n　　　　《 什麽也不做 》"
 
-// marinaCharm 是玛丽娜丝渔村医院里的美容师。
+// marinaCharm 是玛丽娜丝渔村（含医院）的美容师，多一项「重置属性」。
 func marinaCharm(n *entity) bool {
-	return n != nil && n.floor == 2005 && n.x == 19 && n.y == 15 && n.npc != nil && n.npc.Function == "Charm"
+	if n == nil || n.npc == nil || n.npc.Function != "Charm" {
+		return false
+	}
+	return (n.floor == 2005 && n.x == 19 && n.y == 15) || (n.floor == 2000 && n.x == 62 && n.y == 60)
 }
 
 func (w *World) charmOpen(p, n *entity) {

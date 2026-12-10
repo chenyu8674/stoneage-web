@@ -1,6 +1,6 @@
 // H5 客户端入口。登录前的画面在 screens.ts，游戏画面在这里（FieldScreen）。
 
-import { Assets } from "./assets.ts";
+import { ANIM, Assets, findAction } from "./assets.ts"
 import { Sound, setSfx } from "./audio.ts";
 import { MAP_BGM } from "./soundtable.ts";
 import { Connection, trafficRates } from "./net.ts";
@@ -15,7 +15,7 @@ import { BattleScreen } from "./battle.ts";
 import { Shop } from "./shop.ts";
 import { PetSkillShop, drawPetSelect } from "./petshop.ts";
 import { loadAi } from "./ai.ts";
-import { PET_WARPS } from "./petwarps.ts";
+import { PET_WARP_GROUPS, type PetWarpGroup } from "./petwarps.ts"
 import { LEVEL_WARPS } from "./levelwarps.ts";
 import { AiMemory } from "./aismart.ts";
 import type { AddressEntry, CharSummary, GmEntry, GmItem, PartyMember, QuestEntry, S2CBattleEnd, S2CFamilyStatus, S2CGmDetail, S2CInventory, S2CNpcWindow, S2CPets, S2CStatus, ServerGroup } from "./proto.gen.ts";
@@ -83,7 +83,7 @@ function updatePalette(now: number, floorPalette: number) {
 
 type Modal = { kind: "msg"; lines: string[]; then?: () => void } | { kind: "yesno"; text: string; then: (yes: boolean) => void }
   | { kind: "npc"; win: S2CNpcWindow; lines: string[] } | { kind: "shop" } | { kind: "petskill" }
-  | { kind: "warplist"; page: number; list: { label: string; word: string }[]; title: string };
+  | { kind: "warplist"; page: number; list: { label: string; word: string; sprite?: number; map?: string; pos?: string; attr?: string; grow?: string; rate?: string }[]; title: string; groups?: PetWarpGroup[]; group?: PetWarpGroup | null; groupPage?: number };
 let modal: Modal | null = null;
 
 // 道具店（shop.ts）：回传照 NPC 窗口的 NpcWindowReply，data 是原版的字串
@@ -110,32 +110,123 @@ function wrap(text: string, max = 36): string[] {
   return out;
 }
 
-/** 抓宠传送的目的地菜单。屏幕上是带成长的全称，点下去用附近聊天说出暗语。 */
-function drawWarpList() {
-  if (modal?.kind !== "warplist") return;
-  const list = modal.list;
-  const title = modal.title;
-  const W = 12, H = 8, x = (VIEW_W - W * 64) / 2, y = (600 - H * 48) / 2;
-  const cols = 2, rows = 12, per = cols * rows, colW = 370;
-  const pages = Math.max(1, Math.ceil(list.length / per));
-  modal.page = Math.max(0, Math.min(pages - 1, modal.page));
-  ui.window(x, y, W, H, "npc-win");
-  ui.text(x + 28, y + 18, title, FONT.YELLOW);
-  const slice = list.slice(modal.page * per, modal.page * per + per);
-  slice.forEach((item, i) => {
-    const col = i % cols, row = Math.floor(i / cols);
-    const tx = x + 28 + col * colW, ty = y + 48 + row * 22;
-    if (ui.text(tx, ty, item.label, FONT.WHITE, `warp-go${i}`)) {
-      modal = null;
-      app.net?.send({ t: "Chat", channel: "near", text: item.word, color: settings.chatColor, area: Math.max(3, settings.voice || 3) });
+/** 在指定位置画一只宠物的站立动画（朝左下、1.5 倍缩放），下方依次显示属性、最高成长、地图与坐标、遭遇几率。 */
+function drawWarpPreview(sprite: number, name: string, attr: string, grow: string, map: string, pos: string, rate: string, px: number, py: number, pw: number, ph: number) {
+    ui.window(px, py, pw, ph, "warp-preview")
+    if (!sprite) return
+    const cx = px + pw * 32
+    const scale = 1.5
+    if (name) ui.text(cx - measure(name) / 2, py + 24, name, FONT.YELLOW)
+    const sx = cx, sy = py + ph * 24
+    if (sprite < 100000) {
+        const idx = ui.assets.tile(sprite)
+        if (idx !== undefined) ui.image(idx, sx, sy, undefined, true, false, scale)
+    } else {
+        const def = ui.assets.anim(sprite)
+        const act = def && findAction(def, 1, ANIM.STAND)
+        if (act && act.frames.length > 0) {
+            const ms = Math.max(1, act.ticks) * (1000 / 60)
+            const [img, fx, fy] = act.frames[Math.floor(performance.now() / ms) % act.frames.length]
+            if (img >= 0) ui.image(img, sx + fx * scale, sy + fy * scale, undefined, true, false, scale)
+        }
     }
-  });
-  if (modal?.kind !== "warplist") return;
-  const by = y + H * 48 - 36;
-  if (modal.page > 0 && ui.text(x + 28, by, "上一页", FONT.YELLOW, "warp-prev")) modal.page--;
-  if (modal?.kind === "warplist") ui.text(x + 340, by, `${modal.page + 1} / ${pages}`, FONT.WHITE);
-  if (modal?.kind === "warplist" && modal.page < pages - 1 && ui.text(x + 620, by, "下一页", FONT.YELLOW, "warp-next")) modal.page++;
-  if (keyPressed.has("Escape") && modal?.kind === "warplist") modal = null;
+    if (attr) ui.text(cx - measure(attr) / 2, py + ph * 48 - 110, attr, FONT.GREEN)
+    if (grow) ui.text(cx - measure(grow) / 2, py + ph * 48 - 88, grow, FONT.AQUA)
+    const loc = map && pos ? `${map}${pos.replace(", ", ",")}` : map || pos
+    if (loc) ui.text(cx - measure(loc) / 2, py + ph * 48 - 58, loc, FONT.WHITE)
+    if (rate) ui.text(cx - measure(rate) / 2, py + ph * 48 - 36, rate, FONT.YELLOW)
+}
+
+/** 抓宠/练级传送的目的地菜单。抓宠支持二级分类与右侧悬浮预览；练级为单列紧凑窗口，点下去用附近聊天说出暗语。 */
+function drawWarpList() {
+    if (modal?.kind !== "warplist") return
+    const hasGroups = !!modal.groups
+    const W = hasGroups ? 8 : 6, PW = 4, H = hasGroups ? 8 : 6
+    const totalW = hasGroups ? W * 64 + 8 + PW * 64 : W * 64
+    const x = Math.floor((VIEW_W - totalW) / 2), y = (600 - H * 48) / 2
+    const px = x + W * 64 + 8
+    const by = y + H * 48 - 36
+    ui.window(x, y, W, H, "npc-win")
+
+    if (modal.groups && !modal.group) {
+        const groups = modal.groups
+        const cols = 4, colW = 118
+        ui.text(x + 22, y + 18, modal.title, FONT.YELLOW)
+        let previewSprite = 0
+        groups.forEach((g, i) => {
+            const col = i % cols, row = Math.floor(i / cols)
+            const tx = x + 22 + col * colW, ty = y + 48 + row * 24
+            const id = `warp-grp${i}`
+            const grpLabel = g.family === "可骑乘" ? `${g.family}(${g.items.length})` : `${g.family}系(${g.items.length})`
+            const clicked = ui.text(tx, ty, grpLabel, FONT.WHITE, id)
+            if (ui.hovered(id) && g.items[0]) {
+                previewSprite = g.items[0].sprite
+            }
+            if (clicked) {
+                modal = { ...modal, group: g, groupPage: 0, list: g.items, page: 0 }
+            }
+        })
+        if (modal?.kind !== "warplist" || modal.group) return
+        if (ui.text(x + W * 32 - measure("关闭") / 2, by, "关闭", FONT.YELLOW, "warp-close")) {
+            modal = null
+            return
+        }
+        drawWarpPreview(previewSprite, "", "", "", "", "", "", px, y, PW, H)
+        if (keyPressed.has("Escape") && modal?.kind === "warplist") modal = null
+        return
+    }
+
+    const list = modal.list
+    const title = modal.group ? `${modal.group.family === "可骑乘" ? modal.group.family : modal.group.family + "系"} - 要去哪里？` : modal.title
+    ui.text(x + 22, y + 18, title, FONT.YELLOW)
+    const maxRows = 13
+    const colW = 160
+    let previewSprite = 0, previewName = "", previewAttr = "", previewGrow = "", previewMap = "", previewPos = "", previewRate = ""
+    list.forEach((item, i) => {
+        const col = hasGroups ? Math.floor(i / maxRows) : 0
+        const row = hasGroups ? i % maxRows : i
+        const tx = hasGroups ? x + 22 + col * colW : x + 28
+        const ty = y + 48 + row * (hasGroups ? 22 : 24)
+        const id = `warp-go${i}`
+        const clicked = ui.text(tx, ty, item.label, FONT.WHITE, id)
+        if (hasGroups && ui.hovered(id) && item.sprite) {
+            previewSprite = item.sprite
+            previewName = item.word
+            previewAttr = item.attr ?? ""
+            previewGrow = item.grow ?? ""
+            previewMap = item.map ?? ""
+            previewPos = item.pos ?? ""
+            previewRate = item.rate ?? ""
+        }
+        if (clicked) {
+            modal = null
+            app.net?.send({ t: "Chat", channel: "near", text: item.word, color: settings.chatColor, area: Math.max(3, settings.voice || 3) })
+        }
+    })
+    if (modal?.kind !== "warplist") return
+    if (hasGroups) {
+        if (modal.groups && modal.group) {
+            if (ui.text(x + 22, by, "返回", FONT.AQUA, "warp-back")) {
+                modal = { ...modal, group: null, list: [], page: modal.groupPage ?? 0 }
+                return
+            }
+        }
+        if (ui.text(x + W * 32 - measure("关闭") / 2, by, "关闭", FONT.YELLOW, "warp-close")) {
+            modal = null
+            return
+        }
+        drawWarpPreview(previewSprite, previewName, previewAttr, previewGrow, previewMap, previewPos, previewRate, px, y, PW, H)
+    } else if (ui.text(x + W * 32 - measure("关闭") / 2, by, "关闭", FONT.YELLOW, "warp-close")) {
+        modal = null
+        return
+    }
+    if (keyPressed.has("Escape") && modal?.kind === "warplist") {
+        if (modal.groups && modal.group) {
+            modal = { ...modal, group: null, list: [], page: modal.groupPage ?? 0 }
+        } else {
+            modal = null
+        }
+    }
 }
 
 function drawModal() {
@@ -359,8 +450,11 @@ const app: App = {
     c.on("BattleStart", (m) => {
       if (!(screen instanceof FieldScreen) || !field) return;
       if (!m.watch) {
-        const foes = (m.fighters ?? []).filter((f) => f.slot >= 10).sort((a, b) => a.slot - b.slot);
-        if (foes.length) chat("遭遇：" + foes.map((f) => `[${f.name}：Lv${f.level}]`).join(" "), FONT.YELLOW);
+          const foes = (m.fighters ?? []).filter((f) => f.slot >= 10).sort((a, b) => a.slot - b.slot)
+          if (foes.length) {
+              const hasLv1 = foes.some((f) => f.level === 1)
+              chat("遭遇：" + foes.map((f) => `[${f.name}：Lv${f.level}]`).join(" "), hasLv1 ? FONT.PURPLE : FONT.YELLOW)
+          }
       }
       const back = screen;
       field.target = null;
@@ -394,9 +488,33 @@ const app: App = {
           // 战斗结束淡出，回到地图后原来的地图音乐从头播（之后照地图记号）
           if (!quick) audio.fadeOutBgm(() => audio.playBgm(fieldBgm));
           if (end && (end.levelUp > 0 || end.pets?.some((p) => p.levelUp > 0))) audio.se(211); // 升级（结果窗口）
-          // 自动丢肉（AI_OtherSetting[0]）：战斗结束时把道具栏里的肉（图 24000..24044）都丢掉
+          // 自动吃肉（AI_OtherSetting[0]）：战斗结束时把道具栏里回血的肉吃掉，优先给血量不满的人或宠
           if ((settings.autoBattle || quick) && loadAi(selfStatus?.name ?? "").meat) {
-            for (const it of inventory.items) if (it.slot >= 9 && it.image >= 24000 && it.image <= 24044) app.net?.send({ t: "ItemDrop", slot: it.slot });
+              const targets: { target: number; hp: number; maxHp: number }[] = []
+              if (selfStatus) targets.push({ target: 0, hp: selfStatus.hp, maxHp: selfStatus.maxHp })
+              if (pets) {
+                  const ordered = [...pets.pets].sort((a, b) => {
+                      const pa = a.slot === pets!.battle ? 0 : a.slot === pets!.ride ? 1 : 2
+                      const pb = b.slot === pets!.battle ? 0 : b.slot === pets!.ride ? 1 : 2
+                      return pa - pb
+                  })
+                  for (const p of ordered) targets.push({ target: p.slot + 1, hp: p.hp, maxHp: p.maxHp })
+              }
+              for (const it of inventory.items) {
+                  if (it.slot < 9 || it.image < 24000 || it.image > 24044) continue
+                  if (!it.name.includes("肉")) continue
+                  if (!it.memo.includes("耐久力")) {
+                      app.net?.send({ t: "ItemDrop", slot: it.slot })
+                      continue
+                  }
+                  const low = targets.find((t) => t.maxHp > 0 && t.hp < t.maxHp)
+                  const target = low ? low.target : 0
+                  if (low) {
+                      const m = it.memo.match(/(\d+)/)
+                      low.hp = Math.min(low.maxHp, low.hp + (m ? Number(m[1]) : 50))
+                  }
+                  app.net?.send({ t: "ItemUse", slot: it.slot, target })
+              }
           }
           if (!quick) app.go(back);
           if (pendingDuel) { back.showDuelResult(pendingDuel.delta, pendingDuel.dp); pendingDuel = null; }
@@ -412,16 +530,23 @@ const app: App = {
     });
     c.on("BattleTurn", (m) => battle?.onTurn(m));
     c.on("BattleEnd", (m) => {
-      const pvp = battle?.pvp ?? false;
-      battle?.onEnd(m);
-      // 原版开着"经验显示"时在聊天栏写：得到经验：[自己：N LvUp!]（决斗没有经验，只有 DP 的结果窗口）
-      if (m.result === "win" && !pvp && settings.showExp) {
-        let s = `得到经验：[自己：${m.exp}${m.levelUp > 0 ? " LvUp!" : ""}] `;
-        for (const p of m.pets ?? []) s += `[${p.name}：${p.exp}${p.levelUp > 0 ? " LvUp!" : ""}] `;
-        if (m.items?.length) s += `得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`;
-        chat(s.trim(), FONT.YELLOW);
-      }
-    });
+        const pvp = battle?.pvp ?? false
+        battle?.onEnd(m)
+        if (m.result === "win") {
+            if (!pvp && settings.showExp) {
+                let s = `战斗胜利，得到经验：[自己：${m.exp}${m.levelUp > 0 ? " LvUp!" : ""}] `
+                for (const p of m.pets ?? []) s += `[${p.name}：${p.exp}${p.levelUp > 0 ? " LvUp!" : ""}] `
+                if (m.items?.length) s += `得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`
+                chat(s.trim(), FONT.YELLOW)
+            } else {
+                chat("战斗胜利", FONT.YELLOW)
+            }
+        } else if (m.result === "lose") {
+            chat("战斗失败", FONT.RED)
+        } else if (m.result === "escape") {
+            chat("逃离战斗", FONT.AQUA)
+        }
+    })
     // 村民：说一句话（原版 CHAR_talkToCli，显示在聊天栏并冒头顶气泡）；告示牌：弹窗显示全文
     c.on("NpcWindow", (m) => {
       shop.close();
@@ -435,11 +560,11 @@ const app: App = {
     c.on("ShopWindow", (m) => { shop.show(m); modal = { kind: "shop" }; });
     c.on("NpcTalk", (m) => {
       if (m.name === "抓宠传送" && (m.text || "").includes("要去哪里")) {
-        modal = { kind: "warplist", page: 0, list: PET_WARPS, title: "要去哪里？" };
-        return;
+          modal = { kind: "warplist", page: 0, list: [], groups: PET_WARP_GROUPS, group: null, title: "抓宠传送-选择系列" }
+          return
       }
       if (m.name === "练级传送" && (m.text || "").includes("要去哪里")) {
-        modal = { kind: "warplist", page: 0, list: LEVEL_WARPS, title: "练级要去哪里？" };
+        modal = { kind: "warplist", page: 0, list: LEVEL_WARPS, title: "要去哪里练级？" };
         return;
       }
       if (m.window) { app.message(m.text); return; }
@@ -642,9 +767,10 @@ class FieldScreen implements Screen {
     uiSe,
     autoEncount: () => this.enc !== null,
     setAutoEncount: (on) => {
-      const s = field?.self;
-      this.enc = on && s && field ? { floor: field.floor, x: s.x, y: s.y, dir: (s.dir + 4) & 7, target: null } : null;
-      chat(this.enc ? "开始自动遇敌！" : "停止自动遇敌！", FONT.RED);
+        const s = field?.self
+        this.enc = on && s && field ? { floor: field.floor, x: s.x, y: s.y } : null
+        app.net?.send({ t: "StayEncounter", on: this.enc !== null })
+        chat(this.enc ? "开始自动遇敌！" : "停止自动遇敌！", FONT.RED)
     },
     gmSend: (text) => app.net?.send({ t: "GmCommand", text }),
     gmList: (kind) => app.net?.send({ t: "GmListReq", kind }),
@@ -654,25 +780,23 @@ class FieldScreen implements Screen {
     place: () => [field?.floor ?? -1, field?.self?.x ?? 0, field?.self?.y ?? 0],
   });
   private seenSavedAt = 0;
-  // 自动遇敌（额外新功能，像外挂的"原地遇敌"）：开启时站的格子与旁边一格之间来回走；target 是这次自己设的目的地
-  private enc: { floor: number; x: number; y: number; dir: number; target: [number, number] | null } | null = null;
+  // 自动遇敌：原地触发服务端恶魔宝石效果（e.stay）；被手动移动、换地图或耐久力太低就自动停止
+  private enc: { floor: number; x: number; y: number } | null = null
 
-  /** 自动遇敌的一帧：站定、没有战斗与窗口时，下一步走到另一格；被手动移动、换地图、耐久力太低就停 */
-  private encountFrame(f: Field, now: number) {
-    const e = this.enc, s = f.self;
-    if (!e || !s) return;
-    const stop = (why: string) => { this.enc = null; chat(`自动遇敌停止：${why}`, FONT.RED); };
-    if (f.floor !== e.floor) return stop("换了地图");
-    if (f.wantDir >= 0 || (f.target !== null && f.target !== e.target)) return stop("手动移动");
-    if (battle || modal || this.input || f.follower || s.moving(now) || f.target !== null) return;
-    if (selfStatus && selfStatus.maxHp > 0 && selfStatus.hp * 5 < selfStatus.maxHp) return stop("耐久力太低");
-    if (s.x !== e.x || s.y !== e.y) { e.target = [e.x, e.y]; f.target = e.target; return; }
-    // 先试上次的方向，再按顺序找旁边一格能走、不是传送点的
-    for (let k = 0; k < 8; k++) {
-      const d = (e.dir + k) & 7, nx = e.x + MOVE[d][0], ny = e.y + MOVE[d][1];
-      if (f.plainWalkable(nx, ny)) { e.dir = d; e.target = [nx, ny]; f.target = e.target; return; }
-    }
-    stop("旁边没有可以走的格子");
+  /** 自动遇敌状态保护：换地图、手动移动或耐久力太低时通知服务端关闭原地遇敌 */
+  private encountFrame(f: Field, _now: number) {
+      const e = this.enc, s = f.self
+      if (!e || !s) return
+      const stop = (why: string) => {
+          this.enc = null
+          app.net?.send({ t: "StayEncounter", on: false })
+          chat(`自动遇敌停止：${why}`, FONT.RED)
+      }
+      if (f.floor !== e.floor) return stop("换了地图")
+      if (f.wantDir >= 0 || f.target !== null || s.x !== e.x || s.y !== e.y) return stop("手动移动")
+      if (battle || modal || this.input || f.follower) return
+      if (selfStatus && selfStatus.maxHp > 0 && selfStatus.hp * 5 < selfStatus.maxHp) return stop("耐久力太低")
+      if (loadAi(selfStatus?.name ?? "").capture && (pets?.pets.length ?? 0) >= 5) return stop("宠物栏已满")
   }
 
   leave() { this.input?.remove(); this.input = null; this.menus.leave(); }

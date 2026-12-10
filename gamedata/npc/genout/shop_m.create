@@ -1460,3 +1460,15 @@ graphicname=16067
 name=特产品贩卖员
 enemy=npcgen_shop|file:genout/ss_1300_56_55
 }
+
+{
+floorid=2000
+borncorner=62,60,62,60
+time=0
+createnum=1
+dir=6
+ignoreinvincible=1
+graphicname=16065
+name=美容师
+enemy=npcgen_charm
+}

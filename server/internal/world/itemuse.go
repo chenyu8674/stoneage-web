@@ -538,11 +538,36 @@ func (w *World) tickPlayers() {
 		if w.ticks%60 == 0 {
 			w.tickAddExp(e)
 		}
-		// CHAR_BattleStayLoop：原地遇敌（原版每 2.5 秒，这里跟世界的时钟每 5 秒）
-		if e.stay && e.fight == nil && w.game.Battle != nil {
-			if a := w.game.Battle.AreaAt(e.floor, e.x, e.y); a != nil {
-				w.startBattle(e, a)
-			}
+		// CHAR_BattleStayLoop：原地遇敌（已挂 1 秒时钟 tickStayEncounter，这里保留以兼容单测）
+		w.checkStayEncounter(e)
+	}
+}
+
+// tickStayEncounter 每 1 秒检查原地遇敌（恶魔宝石 / 诱魔）。
+func (w *World) tickStayEncounter() {
+	for _, e := range w.players {
+		w.checkStayEncounter(e)
+	}
+}
+
+func (w *World) checkStayEncounter(e *entity) {
+	if e.stay && e.fight == nil && w.game.Battle != nil {
+		if a := w.game.Battle.AreaAt(e.floor, e.x, e.y); a != nil {
+			w.startBattle(e, a)
 		}
 	}
+}
+
+// SetStayEncounter 开关自动原地遇敌（等同恶魔宝石效果）。
+func (w *World) SetStayEncounter(charID int, on bool) {
+	w.Do(func() {
+		e := w.players[charID]
+		if e == nil {
+			return
+		}
+		e.stay = on
+		if on {
+			w.checkStayEncounter(e)
+		}
+	})
 }

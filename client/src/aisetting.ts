@@ -152,7 +152,7 @@ export class AiWindow {
     ry += this.toggleRow(x, ry, "ai-quick", "快速战斗", this.host.quickBattle(),
       "遇敌不进战斗画面、不播动画，照这里的设定自动打完直接回地图（经验写在聊天栏）。", () => this.host.toggleQuick());
     ry += this.toggleRow(x, ry, "ai-enc", "自动遇敌", this.host.autoEncount(),
-      "在站的格子与旁边一格之间来回走引来敌人；手动移动、换地图或耐久力太低就停。", () => this.host.setAutoEncount(!this.host.autoEncount()));
+      "原地触发恶魔宝石效果自动遇敌；手动移动、换地图或耐久力太低就停。", () => this.host.setAutoEncount(!this.host.autoEncount()));
     ry += this.row(x, ry, "ai-heal", "补血时机", `耐久力低于 ${s.healAt}％`,
       "自己、宠物或队友的 HP 低于这个比例、或预计会被打死，就先补血（肉优先，再挑够补满的精灵或道具）。",
       (d) => { s.healAt = Math.max(0, Math.min(100, s.healAt + 5 * d)); this.save(); });
@@ -236,8 +236,8 @@ export class AiWindow {
     let ry = y;
     ry += this.toggleRow(x, ry, "ai-cap", "自动抓宠", s.capture,
       "只抓 1 级的敌人（原版规则）：有就捕捉，宠物对它用\"手下留情\"，场上没有 1 级的就逃跑。", () => { s.capture = !s.capture; this.save(); });
-    ry += this.toggleRow(x, ry, "ai-meat", "自动丢肉", s.meat,
-      "自动 / 快速战斗结束时把道具栏里的肉都丢掉，省得占格子。", () => { s.meat = !s.meat; this.save(); });
+    ry += this.toggleRow(x, ry, "ai-meat", "自动吃/丢肉", s.meat,
+        "自动 / 快速战斗结束时把回血的肉吃掉（优先给血量不满的），不能在战斗外吃的肉直接丢掉。", () => { s.meat = !s.meat; this.save() })
     ry += this.row(x, ry, "ai-reset", "恢复预设", "全部改回预设", "把这个角色的战斗设定改回预设（自动战斗、快速战斗、自动遇敌的开关不动）。",
       () => { this.s = defaultAi(); this.save(); }, { color: FONT.AQUA });
     ry += 6;

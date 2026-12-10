@@ -5,50 +5,57 @@ NomalMsg:要去哪里？
 OVER
 
 TALKEVENT1
-warp_msg:20级加鲁卡海主人
+warp_msg:10级 柯奥山的小洞窟1楼 乌龟
 FREE:LV>0
-WARP:200,66,692
+WARP:11001,23,30
 FreeMsg:好，这就送你过去。
 OVER
 
 TALKEVENT2
-warp_msg:40级奇努伊的海底通路姆伊
+warp_msg:20级 阿布的洞窟地下1楼 乌龟
+FREE:LV>0
+WARP:10001,21,21
+FreeMsg:好，这就送你过去。
+OVER
+
+TALKEVENT3
+warp_msg:40级 奇努伊的海底通路 海主人
 FREE:LV>0
 WARP:31401,59,19
 FreeMsg:好，这就送你过去。
 OVER
 
-TALKEVENT3
-warp_msg:60级深红的洞窟地下4楼加美
-FREE:LV>0
-WARP:30004,29,9
-FreeMsg:好，这就送你过去。
-OVER
-
 TALKEVENT4
-warp_msg:80级泪之海海底特利斯克
+warp_msg:60级 五兄弟的山寨地下6楼 野猪
 FREE:LV>0
-WARP:817,360,161
+WARP:31706,5,50
 FreeMsg:好，这就送你过去。
 OVER
 
 TALKEVENT5
-warp_msg:100级斯洛克洞窟第三层毛宝
+warp_msg:80级 吉鲁岛 猛犸
 FREE:LV>0
-WARP:60059,20,20
+WARP:300,102,228
 FreeMsg:好，这就送你过去。
 OVER
 
 TALKEVENT6
-warp_msg:120级凯菈村蒙哥拉斯
+warp_msg:100级 水坝南方洞窟 雷龙
 FREE:LV>0
-WARP:7402,53,89
+WARP:5501,30,30
 FreeMsg:好，这就送你过去。
 OVER
 
 TALKEVENT7
-warp_msg:140级库塔伊洞窟地下三楼嘎吱拉
+warp_msg:120级 库塔伊洞窟地下一楼 雷龙
 FREE:LV>0
-WARP:60051,60,45
+WARP:60049,34,36
+FreeMsg:好，这就送你过去。
+OVER
+
+TALKEVENT8
+warp_msg:140级 库塔伊洞窟地下四楼 雷龙
+FREE:LV>0
+WARP:60052,38,21
 FreeMsg:好，这就送你过去。
 OVER

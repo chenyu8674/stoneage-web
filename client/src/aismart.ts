@@ -32,7 +32,8 @@ export interface SmartContext {
   inv: InvItem[];
   myAtk: number;
   pet: { name: string; atk: number; skills: PetSkill[] } | null;
-  capturePlace: boolean;
+  capturePlace: boolean
+  petFull?: boolean
   noEscape: boolean; // 头目 / 事件 / 决斗：原版的逃跑多半没用，不考虑逃跑
   mem: AiMemory;
 }
@@ -208,7 +209,7 @@ export function smartChoose(s: AiSettings, c: SmartContext): AiCommand & { key: 
     }
     return v;
   };
-  const captureTarget = s.capture && c.capturePlace ? enemies.find((e) => e.level === 1) : undefined;
+  const captureTarget = s.capture && c.capturePlace && !c.petFull ? enemies.find((e) => e.level === 1) : undefined
   const plans: Plan[] = [];
   for (const e of enemies) {
     if (captureTarget && e.slot === captureTarget.slot) continue;
@@ -241,7 +242,8 @@ export function smartChoose(s: AiSettings, c: SmartContext): AiCommand & { key: 
     if (lost) { send("escape", -1, -1, "打不过，逃跑"); out.pet = [-1, -1]; return out; }
   }
 
-  // 抓宠：只抓 1 级的（原版的规则），没有就逃
+  // 抓宠：宠物栏满了就逃；否则只抓 1 级的（原版的规则），没有就逃
+  if (!done && s.capture && c.petFull && !c.noEscape) { send("escape", -1, -1, "宠物栏已满，逃跑"); return out }
   if (!done && captureTarget) send("capture", captureTarget.slot, -1, `抓宠：${captureTarget.name}`);
   else if (!done && s.capture && c.capturePlace && !c.noEscape) { send("escape", -1, -1, "没有 1 级的，逃跑"); return out; }
 

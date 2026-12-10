@@ -22,7 +22,7 @@ export interface AiSettings {
   escape: boolean;     // 打不过就逃跑
   magic: boolean;      // 智能判断时攻击精灵也算进候选
   capture: boolean;    // 自动抓宠（只抓 1 级的，没有就逃跑）
-  meat: boolean;       // 战斗结束时把肉丢掉
+  meat: boolean        // 战斗结束时自动吃回血肉（优先血量不满的）、丢掉不能吃的肉
   first: AiAction;     // 人物：第一回合
   then: AiAction;      // 人物：之后每回合
   petFirst: AiAction;  // 宠物：第一回合

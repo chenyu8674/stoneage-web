@@ -125,19 +125,20 @@ export class Ui {
    * rawIndex 为 true 时 num 直接是图像索引（动画帧）。给了 id 就参与命中，返回是否悬停。
    * 悬停时照原版 HitMouseCursor（hitFlag 2）在图外围 2 像素画闪烁的框；highlight 为 false 相当于 hitFlag 1。
    */
-  image(num: number, x: number, y: number, id?: string, rawIndex = false, highlight = true): boolean {
+  image(num: number, x: number, y: number, id?: string, rawIndex = false, highlight = true, scale = 1): boolean {
     const idx = rawIndex || num >= 1000000 ? num : this.assets.tile(num);
     if (idx === undefined) return false;
     const e = this.assets.image(idx);
     if (!e || e.page < 0) return false;
     const tex = this.assets.page(e.set, e.page);
-    const qx = Math.round(x + e.ox), qy = Math.round(y + e.oy);
-    if (tex) this.quads.push({ tex, x: qx, y: qy, u: e.x, v: e.y, w: e.w, h: e.h });
+    const dw = Math.round(e.w * scale), dh = Math.round(e.h * scale);
+    const qx = Math.round(x + e.ox * scale), qy = Math.round(y + e.oy * scale);
+    if (tex) this.quads.push({ tex, x: qx, y: qy, u: e.x, v: e.y, w: e.w, h: e.h, dw, dh });
     if (id) {
-      this.hits.push({ id, x1: qx, y1: qy, x2: qx + e.w, y2: qy + e.h });
+      this.hits.push({ id, x1: qx, y1: qy, x2: qx + dw, y2: qy + dh });
       if (highlight) this.interactive.add(id);
       const on = this.hovered(id);
-      if (on && highlight) this.box(qx - 2, qy - 2, qx + e.w + 2, qy + e.h + 2, boxColor(), false);
+      if (on && highlight) this.box(qx - 2, qy - 2, qx + dw + 2, qy + dh + 2, boxColor(), false);
       return on;
     }
     return false;

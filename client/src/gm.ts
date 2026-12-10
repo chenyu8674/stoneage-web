@@ -28,6 +28,7 @@ const HIST_TAB = "记录";
 const PLAYER_ROWS = 14;
 const OPT_ROWS = 3; // 选项（opt: / 宠物）一页最多几行
 const HIST_KEY = "sa.gm.history";
+const LAST_ARGS_KEY = "sa.gm.lastArgs";
 const HIST_MAX = 300;
 const HIST_ROWS = 14;
 
@@ -52,6 +53,7 @@ export class GmWindow {
   private hover: { kind: string; id: number } | null = null;
   // 执行记录（"记录"分页）：时间、种类（cmd 送出的指令 / reply 服务端的回应 / note 客户端的提示）、文字；存 localStorage
   private history: { at: string; kind: "cmd" | "reply" | "note"; text: string }[] = [];
+  private lastArgs: Record<string, string[]> = {};
   private histPage = -1;           // -1 是最后一页
   // "玩家"分页：在线玩家清单（GmList "player"），选一个看详情、对他下指令；三个输入框（禁言分钟、道具编号与个数、密码 / 安全码）放在 boxes 里
   private pSel = -1;
@@ -62,6 +64,10 @@ export class GmWindow {
     this.host = host;
     try { this.history = JSON.parse(localStorage.getItem(HIST_KEY) ?? "[]"); } catch { this.history = []; }
     if (!Array.isArray(this.history)) this.history = [];
+    try {
+        const saved = JSON.parse(localStorage.getItem(LAST_ARGS_KEY) ?? "{}")
+        if (saved && typeof saved === "object" && !Array.isArray(saved)) this.lastArgs = saved
+    } catch { this.lastArgs = {} }
   }
 
 
@@ -142,8 +148,12 @@ export class GmWindow {
     };
     this.vals = [];
     this.optPage = {};
-    (it.args ?? []).forEach((_, k) => {
-      const kind = it.kinds?.[k] ?? "", d = it.defaults?.[k] ?? "", v = subst[d] ?? d;
+    const saved = this.lastArgs[it.cmd]
+    const argList = it.args ?? []
+    argList.forEach((_, k) => {
+      const kind = it.kinds?.[k] ?? "", d = it.defaults?.[k] ?? "", defVal = subst[d] ?? d
+      const prev = !d.startsWith("$") ? saved?.[k] : undefined
+      const v = prev !== undefined && prev !== "" ? prev : defVal
       if (argMode(kind) === "text") {
         const b = this.input(x + 250, this.argY(k) , kind ? 110 : 280, () => this.run());
         b.value = v;
@@ -151,7 +161,7 @@ export class GmWindow {
         this.vals.push("");
       } else {
         this.boxes.push(null);
-        this.vals.push(argMode(kind) === "pet" ? String(this.host.pets()[0]?.slot ?? "") : v);
+        this.vals.push(argMode(kind) === "pet" ? (prev !== undefined && prev !== "" ? prev : String(this.host.pets()[0]?.slot ?? "")) : v);
       }
     });
     setTimeout(() => this.boxes.find((b) => b)?.focus(), 0);
@@ -193,9 +203,12 @@ export class GmWindow {
   private run() {
     const it = this.items[this.sel];
     if (!it) return;
-    const args = (it.args ?? []).map((_, k) => (this.boxes[k]?.value ?? this.vals[k] ?? "").trim());
+    const rawArgs = (it.args ?? []).map((_, k) => (this.boxes[k]?.value ?? this.vals[k] ?? "").trim());
+    const args = [...rawArgs];
     while (args.length && args[args.length - 1] === "") args.pop();
     if (args.includes("")) { this.addLog(`${it.name}：参数还没填完`, "note"); return; }
+    this.lastArgs[it.cmd] = rawArgs
+    try { localStorage.setItem(LAST_ARGS_KEY, JSON.stringify(this.lastArgs)) } catch { /* 存不了就算了 */ }
     const text = [it.cmd, ...args].join(" ");
     this.addLog(text, "cmd");
     this.host.send(text);

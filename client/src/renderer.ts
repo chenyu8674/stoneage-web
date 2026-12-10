@@ -7,7 +7,7 @@
 import { VIEW_H, VIEW_W } from "./ui.ts";
 
 export interface Texture { tex: WebGLTexture; indexed: boolean; w: number; h: number; }
-export interface Quad { tex: Texture; x: number; y: number; u: number; v: number; w: number; h: number; }
+export interface Quad { tex: Texture; x: number; y: number; u: number; v: number; w: number; h: number; dw?: number; dh?: number; }
 
 const VS = `#version 300 es
 in vec2 aPos; in vec2 aUv; out vec2 vUv; uniform vec2 uView;
@@ -201,7 +201,7 @@ export class Renderer {
     const v = this.verts;
     let o = 0;
     for (const q of quads) {
-      const x0 = q.x, y0 = q.y, x1 = q.x + q.w, y1 = q.y + q.h, u0 = q.u, v0 = q.v, u1 = q.u + q.w, v1 = q.v + q.h;
+      const x0 = q.x, y0 = q.y, x1 = q.x + (q.dw ?? q.w), y1 = q.y + (q.dh ?? q.h), u0 = q.u, v0 = q.v, u1 = q.u + q.w, v1 = q.v + q.h;
       v[o] = x0; v[o + 1] = y0; v[o + 2] = u0; v[o + 3] = v0;
       v[o + 4] = x1; v[o + 5] = y0; v[o + 6] = u1; v[o + 7] = v0;
       v[o + 8] = x0; v[o + 9] = y1; v[o + 10] = u0; v[o + 11] = v1;

@@ -246,18 +246,20 @@ export class Menus {
   }
 
   // 原版 menu.cpp：打开道具窗口时关掉地图（MenuToggleFlag &= ~JOY_CTRL_M），打开地图时关掉道具窗口（&= ~JOY_CTRL_I）
-  toggleItems() { this.items.toggle(); if (this.items.open) this.mapOpen = false; }
+  toggleItems() { if (this.gm.open) this.gm.close(); this.items.toggle(); if (this.items.open) this.mapOpen = false; }
 
   // 原版：打开状态（Ctrl+S）、宠物（Ctrl+P）、系统（Esc）窗口时 MenuToggleFlag &= JOY_CTRL_I | JOY_CTRL_M，
   // 只留下道具与地图窗口，其他窗口和战斗结果窗口（BattleResultWndFlag）都关掉，所以这三个窗口互斥
-  private closeOthers() { this.statusOpen = false; this.systemOpen = false; this.petWnd.close(); this.result = null; album.open = false; this.quests.open = false; }
+  private closeOthers() { this.statusOpen = false; this.systemOpen = false; this.petWnd.close(); this.result = null; album.open = false; this.quests.open = false; if (this.gm.open) this.gm.close(); }
+  /** 底栏 GM 按钮：开关 GM 指令窗口 */
+  toggleGm() { if (this.gm.open) { this.gm.close(); return; } this.closeOthers(); this.gm.show(); }
   /** 画面上方的"任务查询"钮：任务窗口，和状态 / 宠物 / 系统窗口一样互斥 */
   toggleQuests() { const open = !this.quests.open; if (open) this.closeOthers(); this.quests.toggle(); }
   // 相簿（Ctrl+A / 任务栏）：打开时关掉道具与地图以外的窗口（MenuToggleFlag &= JOY_CTRL_I | JOY_CTRL_M）
   toggleAlbum() { const open = !album.open; if (open) this.closeOthers(); album.open = open; }
   toggleStatus() { const open = !this.statusOpen; if (open) this.closeOthers(); this.statusOpen = open; this.statusPage = 0; }
   togglePets() { const open = !this.petWnd.open; if (open) this.closeOthers(); this.petWnd.toggle(); }
-  toggleMap() { this.mapOpen = !this.mapOpen; if (this.mapOpen) { this.mapWnd.reset(); if (this.items.open) this.items.toggle(); } }
+  toggleMap() { if (this.gm.open) this.gm.close(); this.mapOpen = !this.mapOpen; if (this.mapOpen) { this.mapWnd.reset(); if (this.items.open) this.items.toggle(); } }
   toggleSystem() { const open = !this.systemOpen; if (open) this.closeOthers(); this.systemOpen = open; this.go("main"); }
 
   /** 离开地图画面（进战斗、登出）：拿掉宠物改名的 DOM 输入框 */
@@ -360,6 +362,13 @@ export class Menus {
     if (btn(CG.TASK_BAR_MAIL, 0, this.mail.open, "tb-mail")) this.toggleMail();
     if (btn(CG.TASK_BAR_ALBUM, 0, album.open, "tb-album")) this.toggleAlbum();
     if (btn(CG.TASK_BAR_SYSTEM, 0, this.systemOpen, "tb-system")) this.toggleSystem();
+    if (this.gm.enabled) {
+        const gx = 656, gw = Math.ceil(measure("GM")) + 8
+        ui.hitBox(gx, 576, gx + gw, 600, "tb-gm")
+        ui.text(gx + 4, 581, "GM", this.gm.open ? FONT.YELLOW : FONT.AQUA)
+        if (ui.hovered("tb-gm")) ui.bottomLine = "GM 指令菜单。"
+        if (ui.clicked("tb-gm")) this.toggleGm()
+    }
     const capName = this.host.status?.name ?? "";
     const cap = capName ? this.ai.captureOn(capName) : false;
     const enc = this.host.autoEncount();

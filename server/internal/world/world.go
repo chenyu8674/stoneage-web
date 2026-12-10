@@ -229,6 +229,8 @@ func (w *World) Run(ctx context.Context) {
 	}
 	busTick := time.NewTicker(busStep)
 	defer busTick.Stop()
+	stayTick := time.NewTicker(time.Second)
+	defer stayTick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -252,6 +254,8 @@ func (w *World) Run(ctx context.Context) {
 			w.safe(w.saveAll)
 		case <-busTick.C:
 			w.safe(w.tickBuses)
+		case <-stayTick.C:
+			w.safe(w.tickStayEncounter)
 		case <-clock.C:
 			w.safe(w.updateTimeMen)
 			w.safe(w.sweepGround)
