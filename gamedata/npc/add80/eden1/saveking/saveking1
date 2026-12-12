@@ -9,6 +9,7 @@ EVENT:ENDEV=82&ENDEV=83&ENDEV=84&ENDEV=72&ENDEV=71&ITEM!=19729&ITEM!=19730
 NomalWindowMsg:真是太感谢你了，一想到这些年来主人受困在幻影之界，而身为属下的人竟未能及时营救，真是令人惭愧啊～～\n这样吧，为了感谢您帮了这个大忙，这东西给你，相信对你一定有相当大的帮助的！
 GetRandItem:19729,19730
 ItemFullMsg:你身上东西太多了，等你整理一下再来找我吧～～
+EndSetFlg:80
 EventEnd
 
 EventNo:-1

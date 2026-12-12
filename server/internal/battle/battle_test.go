@@ -220,13 +220,16 @@ func TestUltimate(t *testing.T) {
 	a.Atk = 150
 	d = player(0)
 	d.HP, d.MaxHP, d.Def = 100000, 1000, 0
-	fly := 0
-	for i := 0; i < 60 && fly == 0; i++ {
+	for i := 0; i < 20; i++ {
 		e, _ := b.attackOnce(a, d, attackOpts{}, false)
-		fly = e.Fly
+		if e.Fly != 0 || d.Flown {
+			t.Fatalf("目标还活着时不应因累计伤害被击飞：%+v hp=%d ultimate=%d", e, d.HP, d.ultimate)
+		}
 	}
-	if fly != 1 || !d.Flown || d.HP != 0 {
-		t.Fatalf("累计伤害到了应击飞（1）：fly=%d flown=%v hp=%d ultimate=%d", fly, d.Flown, d.HP, d.ultimate)
+	d.HP = 1
+	e, _ = b.attackOnce(a, d, attackOpts{}, false)
+	if e.Fly != 1 || !d.Flown || d.HP != 0 {
+		t.Fatalf("累计伤害已达阈值且被打倒时应击飞（1）：%+v flown=%v hp=%d ultimate=%d", e, d.Flown, d.HP, d.ultimate)
 	}
 	ler := player(0)
 	ler.Sprite, ler.HP, ler.MaxHP = 101813, 500, 500

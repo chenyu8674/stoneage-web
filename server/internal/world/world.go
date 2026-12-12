@@ -98,11 +98,13 @@ type entity struct {
 	noenemy   int                // 驱魔（ITEM_useNoenemy）：剩下的分钟数，> 0 不遇敌（原版记在连线上，不存档）
 	eqRand    int                // 月亮首饰 / 星星之守护的 eqrandenemy（noenemy.go），不存档
 	stay      bool               // 原地遇敌（ITEM_useEncounter / UseDeathCounter），走动或传送就取消
+	stayAfter time.Time          // 战斗结束后等待客户端动画播完 + 1 秒再触发下一次原地遇敌
 	water     int                // 水中呼吸剩下的分钟数（鱼鳃草，CHAR_WORKSTATUSWATER，不存档）
 	lastMerge int64              // 上次加工 / 料理的时间（CHAR_WORKLASTMERGETIME，unix 秒）
 	ground    *ground            // 地上的道具 / 石币 / 宠物才有（ground.go）
 	addExp    addExp             // 智慧之果（itemuse.go）
 	metamo    *metamoState       // 变身中（itemuse.go）
+	changeBBI int                // NPC CHANGEBBI：强制形象（不存档，下线清除；0 表示无）
 	level     int                // 地上的宠物的等级（滑鼠停着时显示）
 }
 

@@ -315,6 +315,11 @@ type Event struct {
 	Sprite int
 	Level  int
 	MaxHP  int
+	// Barrier：本事件更新目标的光/镜/守剩余次数（Absorb / Reflect / Vanish，0 也要下发）
+	Barrier bool
+	Absorb  int
+	Reflect int
+	Vanish  int
 }
 
 // Battle 是一场战斗的状态。
@@ -916,11 +921,12 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 	case dmg > 0 && d.Vanish > 0:
 		d.Vanish--
 		dmg, e.Result = 0, Vanished
+		e = withBarrier(e, d)
 	case dmg > 0 && d.Absorb > 0:
 		d.Absorb--
 		d.HP = min(d.MaxHP, d.HP+dmg)
 		e.Result, e.Damage, e.HP, e.Status, e.ActorHP = Absorbed, dmg, d.HP, d.Status(), a.HP
-		return e, false
+		return withBarrier(e, d), false
 	case dmg > 0 && d.Reflect > 0 && !a.throwing():
 		d.Reflect--
 		a.HP -= dmg
@@ -928,7 +934,7 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 			a.HP, a.KilledBy = 0, d.Slot
 		}
 		e.Result, e.Damage, e.HP, e.Status, e.ActorHP = Reflected, dmg, d.HP, d.Status(), a.HP
-		return e, false
+		return withBarrier(e, d), false
 	}
 	if dmg > 0 && b.OnHit != nil {
 		b.OnHit(a, d, dmg)
@@ -956,14 +962,17 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 		d.HP, e.Dead, cont = 0, true, false
 		d.KilledBy, d.KilledRide = a.Slot, a.riding()
 	}
-	// 击飞（BATTLE_DamageSub 的 IsUltimate / BENT_FLG_ULTIMATE）：一下 ≥ 最大 HP × 1.2 + 20 直接击飞（2）；
-	// 否则累计这场挨的伤害（CHAR_WORKULTIMATE），到了也击飞（1）。雷尔不会被击飞（_PETSKILL_LER）。
+	// 击飞（BATTLE_DamageSub 的 IsUltimate / BENT_FLG_ULTIMATE）：仅在这一下把目标打倒（HP <= 0）时才判定：
+	// 一下 ≥ 最大 HP × 1.2 + 20 直接击飞（2）；否则累计这场挨的伤害（CHAR_WORKULTIMATE），到了也击飞（1）。雷尔不会被击飞（_PETSKILL_LER）。
 	if full > 0 && d.Sprite != 101813 && d.Sprite != 101814 {
 		thr := int(float64(d.MaxHP)*1.2 + 20)
-		if full >= thr {
-			e.Fly = 2
-		} else if d.ultimate += dmg; d.ultimate >= thr {
-			e.Fly = 1
+		d.ultimate += dmg
+		if d.HP <= 0 {
+			if full >= thr {
+				e.Fly = 2
+			} else if d.ultimate >= thr {
+				e.Fly = 1
+			}
 		}
 		if e.Fly > 0 {
 			d.ultimate = 0
@@ -1079,9 +1088,42 @@ func (b *Battle) statusChance(a, d *Fighter, st int, offset, rng int, bai float6
 	return float64(b.randi(1, 100)) < per
 }
 
-// duck 是 BATTLE_DuckCheck：防御中、不能动时不会闪避；敌人打玩家时攻方敏捷 × 0.6，玩家打敌人时守方敏捷 × 0.6。
-// mod 是攻方技能的加成（一击必杀等降低命中），攻方酒醉时再加 20..30。
+// duck 是闪避判定（新算法）：以同敏 80% 命中为基准，1000 敏打 0 敏 95% 命中，0 敏打 1000 敏 5% 命中，最终命中/闪避限制在 5%..95%。
+// 防御中、不能动时不会闪避；闪避术独立前置判定；原版算法备份在 duckOriginal。
 func (b *Battle) duck(a, d *Fighter, mod int) bool {
+	if d.guard || !d.canMove() {
+		return false
+	}
+	// 闪避术（BATTLE_CheckMySkillDuck）：rand()%100 <= 机率 就闪开
+	if d.skillDuck > 0 && b.Rnd.IntN(100) <= d.duckP {
+		return true
+	}
+	at, df := float64(a.Quick+a.dexBonus()), float64(d.Quick+d.dexBonus())
+	diff := at - df
+	var hit float64
+	if diff >= 0 {
+		hit = 80.0 + 15.0*diff/1000.0
+	} else {
+		hit = 80.0 - 75.0*(-diff)/1000.0
+	}
+	per := 100.0 - hit
+	if d.Player {
+		per += float64(d.Luck)
+	}
+	per += float64(mod)
+	if a.Weapon == data.ItemBow {
+		per += 20 // 弓箭容易被闪开
+	}
+	if a.status[StDrunk] > 0 {
+		per += b.rand(20, 30)
+	}
+	per += float64(d.duckMod)
+	per = math.Max(5, math.Min(95, per))
+	return float64(b.Rnd.IntN(10000)+1) <= per*100
+}
+
+// duckOriginal 是原版 BATTLE_DuckCheck 的备份实现。
+func (b *Battle) duckOriginal(a, d *Fighter, mod int) bool {
 	if d.guard || !d.canMove() {
 		return false
 	}

@@ -11,6 +11,7 @@ AcceptMsg:感谢你帮助了娜丽斯，送给你这个戒指，里面蕴藏了代表水精灵的力量。
 ThanksMsg:如果将来在旅途上遇上了什么困难，随时欢迎你来找我，我必协助你渡过难关。
 ItemFullMsg:你东西太多了吧…。
 GetItem:20180
+EndSetFlg:117
 EventEnd
 
 

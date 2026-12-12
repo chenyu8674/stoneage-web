@@ -312,8 +312,9 @@ export class PetWindow {
     else if (ri.startsWith("need:")) { lines.push(["骑乘：可骑的宠物，还需要", FONT.YELLOW]); for (const c of ri.slice(5).split("、")) lines.push([`　· ${c}`, FONT.YELLOW]); }
     lines.push([`档次 ${ex.rank}　捕获 ${ex.getLevel} 级　编号 ${ex.enemyId}`, FONT.WHITE]);
     const bases = ["体", "腕", "耐", "敏"];
-    lines.push([`档位 ${bases.map((n, i) => `${n}${ex.alloc[i] ?? 0}`).join(" ")}`, FONT.AQUA]);
-    if (maxAlloc) lines.push([`最高 ${bases.map((n, i) => `${n}${maxAlloc[i] ?? 0}`).join(" ")}`, FONT.YELLOW]);
+    const sum4 = (arr: number[]) => (arr[0] ?? 0) + (arr[1] ?? 0) + (arr[2] ?? 0) + (arr[3] ?? 0);
+    lines.push([`档位 ${bases.map((n, i) => `${n}${ex.alloc[i] ?? 0}`).join(" ")} (${sum4(ex.alloc)})`, FONT.AQUA]);
+    if (maxAlloc) lines.push([`最高 ${bases.map((n, i) => `${n}${maxAlloc[i] ?? 0}`).join(" ")} (${sum4(maxAlloc)})`, FONT.YELLOW]);
     if (ex.real.length === 4) lines.push([`成长 ${growText(ex.real)}`, FONT.AQUA]);
     else if (ex.grow.length === 4) lines.push([`成长 ${growText(ex.grow)}`, FONT.GRAY]);
     const cap = speciesMax();

@@ -108,7 +108,7 @@ func (w *World) itemChangeReply(p, n *entity, win *npcWindow, button int, sel st
 			w.npcSay(p, n, "条件不足！")
 			return
 		}
-		if !w.runEventAction(p, b) {
+		if !w.runEventAction(p, n, b) {
 			if msg, ok := data.ArgField(arg, "FAIL_MSG"); ok {
 				w.npcSay(p, n, msg)
 			}

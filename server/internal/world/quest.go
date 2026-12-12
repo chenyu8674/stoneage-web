@@ -17,30 +17,27 @@ import (
 // 另外给每项加一个原版没有的提示（QuestEntry.hint）：参数里带这个事件编号的任务交换 NPC 叫什么、在哪一层，
 // 让玩家知道去找谁（原版的 jobdaily.txt 只有任务名）。
 
+// questHidden：不进任务面板的日志编号（JOT 巡回活动、转生条件提示等）。
+func questHidden(id int) bool {
+	return id == 9001 || id == 9002 || id == 9101
+}
+
 // questLog 是 CHAR_JobDaily：挑出条件成立的行。
 func (w *World) questLog(e *entity) []proto.QuestEntry {
 	out := []proto.QuestEntry{}
 	hints := w.questHints()
 	for _, j := range w.game.Quests {
-		if !w.passCheck(e, j.Rule) {
+		if questHidden(j.ID) || !w.passCheck(e, j.Rule) {
 			continue
 		}
-		// 提示按条件里当前这段的事件旗标查（NPC 的 EventNo / EndSetFlg）。
-		// 不能用日志编号：jobdaily 第一列和旗标不是同一套数，例如日志 31 是精灵王（旗标 69），
-		// 旗标 31 却是五兄弟后段，用编号去查会把精灵王的提示指到奇洛斯、利诺恩、吉诺。
-		hint := ""
-		if ev := w.questStageEvent(e, j.Rule); ev > 0 {
-			hint = hints[ev]
-		}
-		if j.Hint != "" {
-			hint = w.questHintText(j.Hint)
-		}
+		// 无视当前阶段，始终合并该任务日志编号下所有相关事件的传送点
+		hint := w.questAllHints(j.ID, hints)
 		if j.ID == 9102 {
 			hint = w.spiritKingHint(e)
 		}
 		out = append(out, proto.QuestEntry{ID: j.ID, Name: j.Name, State: j.State, Hint: hint})
 	}
-	// 进行中排在已完成前面；同一类里再按编号。资料本身是按编号排的，不排的话做到一半的任务会沉到后面。
+	// 进行中在前、已完成在后；各大类内再按编号从小到大。资料本身是按编号排的，不排的话做到一半的任务会沉到后面。
 	sort.SliceStable(out, func(i, j int) bool {
 		ai, aj := questInProgress(out[i].State), questInProgress(out[j].State)
 		if ai != aj {
@@ -51,8 +48,50 @@ func (w *World) questLog(e *entity) []proto.QuestEntry {
 	return out
 }
 
-// questInProgress：状态里没有「完成」「结束」的算还在做（进行中，以及用道具记进度的那几行）。
+// questAllHints：无视任务阶段，合并该日志编号在 jobdaily.txt 中所有相关事件的传送点提示。
+func (w *World) questAllHints(diaryID int, hints map[int]string) string {
+	if diaryID == 30 {
+		return w.fourStonesHint()
+	}
+	if diaryID == 17 {
+		return w.fiveBrothersHint()
+	}
+	seen := map[string]bool{}
+	var out []string
+	addParts := func(s string) {
+		for _, p := range strings.Split(s, "、") {
+			p = strings.TrimSpace(p)
+			if p != "" && !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	for _, j := range w.game.Quests {
+		if j.ID != diaryID {
+			continue
+		}
+		if j.Hint != "" {
+			addParts(w.questHintText(j.Hint))
+		}
+		for _, c := range strings.FieldsFunc(j.Rule, func(r rune) bool { return r == ',' || r == '&' }) {
+			c = strings.TrimSpace(c)
+			if n, ok := strings.CutPrefix(c, "NOWEV="); ok {
+				addParts(hints[data.Atoi(n)])
+			} else if n, ok := strings.CutPrefix(c, "ENDEV="); ok {
+				addParts(hints[data.Atoi(n)])
+			}
+		}
+	}
+	return strings.Join(out, "、")
+}
+
+// questInProgress：状态里没有「完成」「结束」的算还在做（进行中、未完成，以及用道具记进度的那几行）。
+// 「未完成」也含「完成」二字，仍算进行中。
 func questInProgress(state string) bool {
+	if strings.Contains(state, "未完成") {
+		return true
+	}
 	return !strings.Contains(state, "完成") && !strings.Contains(state, "结束")
 }
 
@@ -70,14 +109,20 @@ func (w *World) sendQuests(e *entity) {
 // 事件还没做完、也还没接、不用说暗语（KeyWord）的。条件（EVENT=）现在就成立的是"可接"；不成立但差的都是做得到的事
 // （先做完 / 先接别的任务、带道具或宠物、等级、转生、时段、记录点）的是"未满足"，提示后面接"还差：…"（questMissing）；
 // 差的里有做不到的（已经做过的分支、等级太高、没开的系统）就不列。任务名用 jobdaily 里写了这个事件 NOWEV= 的那一行，
-// 没有就叫"<NPC名>的委托"；提示是 NPC 名与楼层名；编号是事件编号。同一个事件只列一次（有好几段时取差最少的）。
-// 排序：可接的在前（按编号），未满足的按差几样、再按编号。
+// 没有就叫"<NPC名>的委托"；提示是 NPC 名与楼层名；编号用 jobdaily 日志号（与「我的任务」一致），
+// 没有对应日志时才退回事件旗标。同一个日志号只列一次（有好几段时取差最少的）。
+// 排序：可接在前、未满足在后；各大类内再按编号从小到大。
 func (w *World) availableQuests(e *entity) []proto.QuestEntry {
 	type cand struct {
-		entry proto.QuestEntry
-		miss  int // 0 是可接
+		entry    proto.QuestEntry
+		miss     int  // 0 是可接
+		selfPrev bool // 缺少同任务前一段（优先展示起始段，避免后续段条件少反而顶掉第一段）
 	}
-	best := map[int]cand{}
+	logged := map[int]bool{}
+	for _, q := range w.questLog(e) {
+		logged[q.ID] = true
+	}
+	best := map[int]cand{} // key 是给客户端看的编号（日志号，或没有日志时的事件旗标）
 	for fl, es := range w.floors {
 		fname := ""
 		if f := w.game.Floors[fl]; f != nil {
@@ -93,7 +138,17 @@ func (w *World) availableQuests(e *entity) []proto.QuestEntry {
 				if !ok || ev <= 0 || e.eventDone(ev) || e.eventNow(ev) {
 					continue
 				}
-				if c, seen := best[ev]; seen && c.miss == 0 {
+				id := w.questDiaryIDOf(ev)
+				if id <= 0 {
+					id = ev
+				} else if logged[id] || w.questDiaryNow(e, id) {
+					// 同一日志号已在「进行中」或「已完成」里，整条都不再列可接
+					continue
+				}
+				if questHidden(id) {
+					continue
+				}
+				if c, seen := best[id]; seen && c.miss == 0 {
 					continue
 				}
 				if typ, _ := data.ArgField(b, "TYPE"); !strings.Contains(typ, "REQUEST") {
@@ -109,11 +164,31 @@ func (w *World) availableQuests(e *entity) []proto.QuestEntry {
 				var missing []string
 				if w.exEventCheck(e, b, n) < 0 {
 					if missing = w.questMissing(e, b, n, name); len(missing) == 0 {
-						continue // 做不到
+						// 金飞接取段：证明书与飞龙不当「还差」，仍列可接
+						if !questJinfeiAccept(b) {
+							continue // 做不到
+						}
 					}
 				}
-				if c, seen := best[ev]; seen && c.miss <= len(missing) {
-					continue
+				selfPrev := false
+				for _, m := range missing {
+					if strings.HasPrefix(m, "先完成："+name) || strings.HasPrefix(m, "先接："+name) {
+						selfPrev = true
+						break
+					}
+				}
+				if c, seen := best[id]; seen {
+					if c.miss == 0 {
+						continue
+					}
+					if len(missing) > 0 {
+						if !c.selfPrev && selfPrev {
+							continue
+						}
+						if c.selfPrev == selfPrev && c.miss <= len(missing) {
+							continue
+						}
+					}
 				}
 				hint := n.npc.Name
 				if fname != "" {
@@ -124,8 +199,99 @@ func (w *World) availableQuests(e *entity) []proto.QuestEntry {
 					state = "未满足"
 					hint += "　还差：" + strings.Join(missing, "；")
 				}
-				best[ev] = cand{proto.QuestEntry{ID: ev, Name: name, State: state, Hint: hint}, len(missing)}
+				best[id] = cand{entry: proto.QuestEntry{ID: id, Name: name, State: state, Hint: hint}, miss: len(missing), selfPrev: selfPrev}
 			}
+		}
+	}
+	// 补齐 jobdaily.txt 中其余尚未接取、也未命中 ExChangeMan REQUEST 的任务，确保「全部」列表完整展示所有任务并附带满足条件
+	hints := w.questHints()
+	for i := range w.game.Quests {
+		j := &w.game.Quests[i]
+		if j.ID <= 0 || questHidden(j.ID) || logged[j.ID] {
+			continue
+		}
+		if _, seen := best[j.ID]; seen {
+			continue
+		}
+		hint := ""
+		ev := 0
+		for _, c := range strings.FieldsFunc(j.Rule, func(r rune) bool { return r == ',' || r == '&' }) {
+			c = strings.TrimSpace(c)
+			if n, ok := strings.CutPrefix(c, "NOWEV="); ok {
+				ev = data.Atoi(n)
+				break
+			}
+			if n, ok := strings.CutPrefix(c, "ENDEV="); ok && ev == 0 {
+				ev = data.Atoi(n)
+			}
+		}
+		if j.Hint != "" {
+			hint = w.questHintText(j.Hint)
+		} else if ev > 0 && hints[ev] != "" {
+			hint = hints[ev]
+		}
+		// 从对应事件的 ExChangeMan 段里提取满足条件（如前置任务、道具、等级、暗语等）
+		var conds []string
+		if ev > 0 {
+			for fl, es := range w.floors {
+				fname := ""
+				if f := w.game.Floors[fl]; f != nil {
+					fname = f.Name
+				}
+				for _, n := range es {
+					if n.npc == nil || n.npc.Function != "ExChangeMan" || n.npc.Name == "" {
+						continue
+					}
+					for _, b := range strings.Split(n.npc.Arg, "EventEnd") {
+						no, ok := data.ArgField(b, "EventNo")
+						if !ok || data.Atoi(no) != ev {
+							continue
+						}
+						if hint == "" {
+							hint = n.npc.Name
+							if fname != "" {
+								hint += "（" + fname + "）"
+							}
+						}
+						if kw, hasKw := data.ArgField(b, "KeyWord"); hasKw && strings.TrimSpace(kw) != "" {
+							conds = append(conds, fmt.Sprintf("对%s说「%s」", n.npc.Name, strings.TrimSpace(kw)))
+						}
+						if w.exEventCheck(e, b, n) < 0 {
+							if miss := w.questMissing(e, b, n, j.Name); len(miss) > 0 {
+								conds = append(conds, miss...)
+							}
+						}
+						if len(conds) > 0 {
+							break
+						}
+					}
+					if len(conds) > 0 {
+						break
+					}
+				}
+				if len(conds) > 0 {
+					break
+				}
+			}
+		}
+		if hint == "" {
+			// 没有任何 NPC 接这个事件、也没有人工提示：玩家不知道去找谁，不列
+			continue
+		}
+		if len(conds) > 0 {
+			// 去重
+			seen := map[string]bool{}
+			uniq := make([]string, 0, len(conds))
+			for _, s := range conds {
+				if !seen[s] {
+					seen[s] = true
+					uniq = append(uniq, s)
+				}
+			}
+			hint += "　还差：" + strings.Join(uniq, "；")
+			best[j.ID] = cand{entry: proto.QuestEntry{ID: j.ID, Name: j.Name, State: "未满足", Hint: hint}, miss: len(uniq)}
+		} else {
+			best[j.ID] = cand{entry: proto.QuestEntry{ID: j.ID, Name: j.Name, State: "可接", Hint: hint}, miss: 0}
 		}
 	}
 	list := make([]cand, 0, len(best))
@@ -133,8 +299,9 @@ func (w *World) availableQuests(e *entity) []proto.QuestEntry {
 		list = append(list, c)
 	}
 	sort.Slice(list, func(i, j int) bool {
-		if list[i].miss != list[j].miss {
-			return list[i].miss < list[j].miss
+		ai, aj := list[i].miss == 0, list[j].miss == 0
+		if ai != aj {
+			return ai
 		}
 		return list[i].entry.ID < list[j].entry.ID
 	})
@@ -147,7 +314,7 @@ func (w *World) availableQuests(e *entity) []proto.QuestEntry {
 
 // questMissing：REQUEST 段的条件现在不成立时，各组（"," 分开）里取差最少、而且差的都做得到的那组，回传差的是什么；
 // 每组都有做不到的就回传 nil。判断单项成不成立用 exBigSmall（与 NPC 本身一样）。
-// 同一句只列一次；先完成 / 先接的任务和这个任务同名（同一个任务的前一段）时说"前一段"。
+// 同一句只列一次；先完成 / 先接的任务和这个任务同名（同一个任务的前一段）时，保留任务名并附上该段 NPC 提示。
 func (w *World) questMissing(e *entity, b string, n *entity, own string) []string {
 	ev, _ := data.ArgField(b, "EVENT")
 	name, need := exPetName(n, b)
@@ -160,15 +327,27 @@ func (w *World) questMissing(e *entity, b string, n *entity, own string) []strin
 			if c == "" || w.exBigSmall(e, c, name, need) {
 				continue
 			}
+			// 金飞接取：霍特雷敦直接给证明书，飞龙也到他那里再交，「还差」里都不列
+			if questJinfeiAccept(b) && (questItemID(c) == 19697 || strings.Contains(c, "PET")) {
+				continue
+			}
+			// 四圣石：不要求采石鉴定书 / 仙人钓竿 / 采伐许可证
+			if id := questItemID(c); fourStonesWaivedItem(id) {
+				continue
+			}
 			m := w.questNeed(e, c, name)
 			if m == "" {
 				ok = false
 				break
 			}
 			if rest, found := strings.CutPrefix(m, "先完成："); found && rest == own {
-				m = "先完成前一段"
+				if h := w.questPrevHint(c); h != "" {
+					m = fmt.Sprintf("先完成：%s（%s）", own, h)
+				}
 			} else if rest, found := strings.CutPrefix(m, "先接："); found && rest == own {
-				m = "先接前一段"
+				if h := w.questPrevHint(c); h != "" {
+					m = fmt.Sprintf("先接：%s（%s）", own, h)
+				}
 			}
 			if !slices.Contains(miss, m) {
 				miss = append(miss, m)
@@ -179,6 +358,45 @@ func (w *World) questMissing(e *entity, b string, n *entity, own string) []strin
 		}
 	}
 	return best
+}
+
+// questItemID：ITEM=n / ITEM=n*k 条件里的道具编号；不是道具条件则回 0。
+func questItemID(c string) int {
+	for _, op := range []string{"!=", "="} {
+		if key, val, ok := strings.Cut(c, op); ok && key == "ITEM" {
+			id, _, _ := strings.Cut(val, "*")
+			return data.Atoi(id)
+		}
+	}
+	return 0
+}
+
+// questJinfeiAccept：金飞任务接取段（EventNo 81，要飞龙宠物 + 证明书 19697）。
+func questJinfeiAccept(b string) bool {
+	no, _ := data.ArgField(b, "EventNo")
+	if data.Atoi(no) != 81 {
+		return false
+	}
+	ev, _ := data.ArgField(b, "EVENT")
+	return strings.Contains(ev, "PET") && strings.Contains(ev, "19697")
+}
+
+// questPrevHint：从 ENDEV=n / NOWEV=n 条件里取出该前置事件对应的第一个 NPC 提示。
+func (w *World) questPrevHint(c string) string {
+	_, val, ok := strings.Cut(c, "=")
+	if !ok {
+		return ""
+	}
+	ev := data.Atoi(strings.TrimSpace(val))
+	if ev <= 0 {
+		return ""
+	}
+	h := w.questHints()[ev]
+	if h == "" {
+		return ""
+	}
+	first, _, _ := strings.Cut(h, "、")
+	return first
 }
 
 // questNeed 把一项不成立的条件说成玩家看得懂的话；做不到的（已经做过的分支、等级 / 转生太高、身上要没有某个旗标、
@@ -246,7 +464,12 @@ func (w *World) questNeed(e *entity, c, petName string) string {
 	case "ITEM":
 		switch op {
 		case "=":
-			return "带着：" + w.itemDefName(n)
+			name := w.itemDefName(n)
+			// 流浪铸造师（事件 85）：奇特的石头来自神秘老人任务
+			if n == 19726 {
+				return "带着：" + name + "（通过神秘老人任务获取）"
+			}
+			return "带着：" + name
 		case "!=":
 			return "身上不能有：" + w.itemDefName(n)
 		}
@@ -379,15 +602,49 @@ func (w *World) questStageEvent(e *entity, rule string) int {
 
 // questNameOf：jobdaily 里条件写了 NOWEV=<事件> 的那一行的任务名。
 func (w *World) questNameOf(ev int) string {
+	if j := w.questDiaryOf(ev); j != nil {
+		return j.Name
+	}
+	return ""
+}
+
+// questDiaryIDOf：jobdaily 里 NOWEV=<事件> 那一行的日志编号；没有就回 0。
+func (w *World) questDiaryIDOf(ev int) int {
+	if j := w.questDiaryOf(ev); j != nil {
+		return j.ID
+	}
+	return 0
+}
+
+// questDiaryOf：jobdaily 里条件写了 NOWEV=<事件> 的那一行。
+func (w *World) questDiaryOf(ev int) *data.JobDaily {
 	key := fmt.Sprintf("NOWEV=%d", ev)
-	for _, j := range w.game.Quests {
+	for i := range w.game.Quests {
+		j := &w.game.Quests[i]
 		for _, c := range strings.FieldsFunc(j.Rule, func(r rune) bool { return r == ',' || r == '&' }) {
 			if strings.TrimSpace(c) == key {
-				return j.Name
+				return j
 			}
 		}
 	}
-	return ""
+	return nil
+}
+
+// questDiaryNow：这个日志编号对应的「进行中」行里，是否已有任一 NOWEV 旗标正在进行。
+func (w *World) questDiaryNow(e *entity, diaryID int) bool {
+	for _, j := range w.game.Quests {
+		if j.ID != diaryID || !strings.Contains(j.State, "进行") {
+			continue
+		}
+		for _, c := range strings.FieldsFunc(j.Rule, func(r rune) bool { return r == ',' || r == '&' }) {
+			if n, ok := strings.CutPrefix(strings.TrimSpace(c), "NOWEV="); ok {
+				if e.eventNow(data.Atoi(n)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func questSig(q []proto.QuestEntry) string {
@@ -423,6 +680,86 @@ func (w *World) QuestReq(charID int) {
 			w.sendQuests(e)
 		}
 	})
+}
+
+// fiveBrothersHint：五兄弟之谜（ID 17）按顺序：吉诺 → 1～5 楼正确答案 → 奇洛斯。
+// 答案 NPC 都叫「表示选择的图像」，提示里改写成答案文字，双击按坐标传送。
+func (w *World) fiveBrothersHint() string {
+	targets := []struct {
+		name  string
+		floor int
+	}{
+		{"吉诺", 31701},
+		{"青", 31701},     // 地下1楼：最轻的人龙
+		{"424KG", 31702},  // 地下2楼：水火人龙体重
+		{"火风", 31703},   // 地下3楼：红人龙属性
+		{"地", 31704},     // 地下4楼：绿人龙属性
+		{"火", 31705},     // 地下5楼：最弱的属性
+		{"奇洛斯", 31705},
+	}
+	var out []string
+	for _, t := range targets {
+		if f := w.game.Floors[t.floor]; f != nil && f.Name != "" {
+			out = append(out, t.name+"（"+f.Name+"）")
+		} else {
+			out = append(out, t.name)
+		}
+	}
+	return strings.Join(out, "、")
+}
+
+// fiveBrothersAnswerPos：五兄弟各层正确答案选项的坐标（ev28_5 / 8 / 12 / 15 / 19）。
+func (w *World) fiveBrothersAnswerPos(name, floorName string) (floor, x, y int, ok bool) {
+	type pos struct {
+		floor, x, y int
+	}
+	answers := map[string]pos{
+		"青":    {31701, 8, 5},
+		"424KG": {31702, 43, 43},
+		"火风":  {31703, 27, 43},
+		"地":    {31704, 40, 22},
+		"火":    {31705, 17, 40},
+	}
+	p, found := answers[name]
+	if !found {
+		return
+	}
+	f := w.game.Floors[p.floor]
+	if f == nil || f.Name == "" || (floorName != "" && f.Name != floorName) {
+		return
+	}
+	return p.floor, p.x, p.y, true
+}
+
+// fourStonesHint：四圣石任务（ID 30）按固定顺序只保留指定的 7 个传送点。
+func (w *World) fourStonesHint() string {
+	targets := []struct {
+		floor int
+		name  string
+	}{
+		{0, "玛丽娜丝"},
+		{500, "泰坦队队员"},
+		{500, "萨姆吉尔"},
+		{0, "泰坦队长"},
+		{5541, "考古家"},
+		{0, "爱丽儿队长"},
+		{0, "米兰达队长"},
+	}
+	var out []string
+	for _, t := range targets {
+		fl := t.floor
+		if fl == 0 {
+			if foundFl, _, _, _, ok := w.locateQuestNPC(t.name, ""); ok {
+				fl = foundFl
+			}
+		}
+		if f := w.game.Floors[fl]; f != nil && f.Name != "" {
+			out = append(out, t.name+"（"+f.Name+"）")
+		} else {
+			out = append(out, t.name)
+		}
+	}
+	return strings.Join(out, "、")
 }
 
 // spiritKingHint：漆黑洞窟·找精灵王转生。帖拉所伊朵可双击传送；守护兽不按类型分列，统一一个「抓守护兽」传到地下 6 楼。
@@ -481,7 +818,7 @@ func (w *World) questHints() map[int]string {
 		if seen[id] == nil {
 			seen[id] = map[string]bool{}
 		}
-		if seen[id][where] || len(lists[id]) >= 5 {
+		if seen[id][where] || len(lists[id]) >= 15 {
 			return
 		}
 		seen[id][where] = true
@@ -532,16 +869,167 @@ func (w *World) questHints() map[int]string {
 			break
 		}
 	}
-	addNamed(20309, "不死鸟", 40)    // 深红洞窟：EVENT:NOWEV=40，EventNo 是 -1
-	addNamed(100, "姆哈萨", 41)      // 玄黄洞窟：刚接上只显示 41，姆哈萨的 EventNo 是 42
-	addNamed(11107, "梦德（族长）", 42) // 玄黄洞窟：接到 42 之后不再显示 41，族长就从提示里消失
-	addNamed(1300, "村姑", 9, 11, 12)             // 梦德洞窟：霍特尔村姑（交守护石）
-	addNamed(1200, "村姑", 10, 11, 12)            // 梦德洞窟：柯尔克村姑（两石交完领黄色大首饰，EndSetFlg:9）
-	addNamed(1400, "卡坦的年轻人", 9, 10)         // 梦德洞窟：9/10 段也能传去卡坦
-	addNamed(100, "盗贼", 9, 10, 11)              // 梦德洞窟：井边暗语传送员，进 11101
-	addNamed(11107, "梦德（族长）", 9, 10, 11)     // 梦德洞窟：拿两颗守护石，EventNo 是 -1
-	addNamed(8027, "洛林", 136)     // 泪之石：女戒换项链，EVENT:NOWEV=136，EventNo 是 -1
-	addNamed(20105, "咍罗山的医生", 1) // 塔姆塔姆村药草：拿哈罗的香草，EventNo 是 -1
+	addNamed(20309, "不死鸟", 40)           // 深红洞窟：EVENT:NOWEV=40，EventNo 是 -1
+	addNamed(100, "姆哈萨", 41)             // 玄黄洞窟：刚接上只显示 41，姆哈萨的 EventNo 是 42
+	addNamed(11107, "梦德（族长）", 42)        // 玄黄洞窟：接到 42 之后不再显示 41，族长就从提示里消失
+	addNamed(1300, "村姑", 9, 11, 12)      // 梦德洞窟：霍特尔村姑（交守护石）
+	addNamed(1200, "村姑", 10, 11, 12)     // 梦德洞窟：柯尔克村姑（两石交完领黄色大首饰，EndSetFlg:9）
+	addNamed(1400, "卡坦的年轻人", 9, 10)      // 梦德洞窟：9/10 段也能传去卡坦
+	addNamed(500, "泰坦队队员", 64)            // 四圣石任务：刚接 64 时即可直接传送去泰坦队队员
+	addNamed(500, "萨姆吉尔", 65)             // 四圣石任务：五十年前的波拉岛萨姆吉尔（mary02，领取两份公文 18551/18552）
+	addNamed(5501, "萨姆吉尔", 63)            // 萨姆吉尔任务（29）：给药换五颗勾玉（poru/samugiru，固定在 5501 (43,5)）
+	addNamed(1013, "老爷爷的孙女", 63)         // 萨姆吉尔任务（29）：用勾玉换萨姆吉尔的首饰（poru/girl）
+	addNamed(5541, "水贩", 64)               // 四圣石任务：第四颗圣石相关 NPC（EventNo 为 -1）
+	addNamed(5541, "考古家", 64)
+	addNamed(5542, "口渴的队员", 64)
+	addNamed(5542, "爱丽考古队队长", 64)
+	addNamed(5543, "负责人", 64)
+	addNamed(100, "盗贼", 9, 10, 11)       // 梦德洞窟：井边暗语传送员，进 11101
+	addNamed(11107, "梦德（族长）", 9, 10, 11) // 梦德洞窟：拿两颗守护石，EventNo 是 -1
+	addNamed(8027, "洛林", 136)            // 泪之石：女戒换项链，EVENT:NOWEV=136，EventNo 是 -1
+	addNamed(20105, "咍罗山的医生", 1)         // 塔姆塔姆村药草：拿哈罗的香草，EventNo 是 -1
+	// 盐矿任务（事件 86/87）：去哈罗山顶找医生拿心脏病草药（2401）；交采盐证给盐商比兹才结案（ENDEV=73）
+	addNamed(20105, "咍罗山的医生", 86, 87)
+	addNamed(7109, "沙尔特", 86, 87)
+	addNamed(7019, "盐商比兹", 86, 87)
+	// 水怪任务（事件 88/89）：巴克进地下水路；C 线找克拉肯拿绿蛙（ENDEV=88+89）结案，
+	// A 线还完小水怪后再找近卫长拿双头叉（EndSetFlg:88）才结案（jobdaily 要两边旗标都齐）
+	addNamed(7001, "副园长巴克", 88, 89)
+	addNamed(7200, "近卫长邬莉叶", 88, 89)
+	addNamed(60213, "水怪克拉肯", 88, 89)
+	// 小小战士大大志向（事件 98–105）：伊吉欧→雅修买特产→再找伊吉欧→席巴恩/席思→英嘉；
+	// 欧司马交古瓜训练；汉斯/卡尔夫收千年枪铠（102）并发铠/枪（105）；古瓜收回特产换谢礼
+	addNamed(7000, "伊吉欧", 98, 99, 100, 101, 102, 103, 104, 105)
+	addNamed(3008, "欧司马", 98, 99, 100, 101, 102, 103, 104, 105)
+	addNamed(2009, "雅修", 98, 99, 100, 101, 102, 103, 104, 105)
+	addNamed(7134, "席巴恩", 98, 99, 100, 101, 102, 103, 104, 105)
+	addNamed(7133, "英嘉", 98, 99, 100, 101, 102, 103, 104, 105)
+	addNamed(7129, "汉斯", 101, 102, 104, 105)
+	addNamed(7129, "卡尔夫", 101, 102, 104, 105)
+	addNamed(7130, "古瓜", 98, 102, 103)
+	// 拯救布洛多多（事件 125）：帕加已由 EventNo:125 自动入列；
+	// 布洛乌乌、布洛沙达、地城东北老人、山洞第四层阿谷拔
+	addNamed(60072, "布洛乌乌", 125)
+	addNamed(60072, "布洛沙达", 125)
+	if f := w.game.Floors[7107]; f != nil {
+		where := "地城老人"
+		if f.Name != "" {
+			where += "（" + f.Name + "）"
+		}
+		add(125, where)
+	}
+	addNamed(60066, "阿谷拔", 125)
+	addNamed(60077, "库沙达", 125) // 交还布洛多多后才 EndSetFlg:125
+	// 火神祭（事件 110）：德夫已由 EventNo/EndSetFlg 自动入列；祭司拉法特给火把（EventNo:-1）；
+	// 四种火山肉在火山洞窟 1～4 层遇敌
+	if f := w.game.Floors[7302]; f != nil {
+		where := "祭司拉法特"
+		if f.Name != "" {
+			where += "（" + f.Name + "）"
+		}
+		add(110, where)
+	}
+	for _, name := range []string{"火山拉斯基", "火山瑞德宝", "火山耶普鲁", "火山贝洛波波"} {
+		for _, z := range w.encounterZones(name) {
+			where := name
+			if fl := w.game.Floors[z.Floor]; fl != nil && fl.Name != "" {
+				where += "（" + fl.Name + "）"
+			}
+			add(110, where)
+		}
+	}
+	// 火城黑虎（事件 112）：试炼洞窟四层打四种咒语片段
+	for _, name := range []string{"神圣毛宝", "神圣戈登尔顿", "神圣加耶布斯", "神圣斑尼迪克"} {
+		for _, z := range w.encounterZones(name) {
+			where := name
+			if fl := w.game.Floors[z.Floor]; fl != nil && fl.Name != "" {
+				where += "（" + fl.Name + "）"
+			}
+			add(112, where)
+		}
+	}
+	// 风城小猪（事件 113/121）：伊塔是 WarpMan，无 EventNo，需补传送
+	addNamed(60343, "伊塔", 113, 121)
+	// 贪婪的林务局长（事件 115）：战斗型布鲁斯壮 / 柯比罗尔（EventNo:-1）
+	addNamed(7454, "布鲁斯壮", 115)
+	addNamed(7024, "柯比罗尔", 115)
+	// 水城顽皮公主（事件 116/124）：阿葵丽雅发戒指才 EndSetFlg:117 结案
+	addNamed(60215, "阿葵丽雅", 116, 124)
+	// 三墀蛇王（事件 165）：蛇王本身由 EventNo:165 自动入列（第一）；
+	// 美鲁娜线先找邦恩达鲁拿信，故邦恩达鲁排第二；再帖尼姆 / 采石所管理人 / 族长帕鲁
+	addNamed(31003, "族长邦恩达鲁", 165)
+	addNamed(31805, "帖尼姆", 165)
+	addNamed(31902, "采石所管理人", 165)
+	addNamed(31103, "族长帕鲁", 165)
+	// 提示名用「哈罗山顶的医生」（NPC 实际叫咍罗山的医生）
+	if f := w.game.Floors[20105]; f != nil {
+		where := "哈罗山顶的医生"
+		if f.Name != "" {
+			where += "（" + f.Name + "）"
+		}
+		add(86, where)
+		add(87, where)
+	}
+	addNamed(10701, "怪力的小阵", 13)         // 老人萨顿的请求：盗贼的洞窟地下 1 楼，掉萨顿家的衣服
+	addNamed(10703, "铁壁的小守", 13)         // 老人萨顿的请求：盗贼的洞窟地下 3 楼，掉萨顿家的斧头
+	addNamed(10705, "疾风的咪雅", 13)         // 老人萨顿的请求：盗贼的洞窟地下 5 楼，掉萨顿家的头盔
+	addNamed(20507, "看守用水的科巴尔特", 18, 19) // 伐木任务：最下层要水，EventNo 是 -1
+	addNamed(20508, "造斧专家哈恩", 18, 19)    // 伐木任务：各阶段始终显示铁匠哈恩的传送
+	addNamed(5582, "布兰恩002", 81)         // 金飞：被 PC 团带走的布兰恩002（波拉山谷；同名时传到楼层号较小的 5580）
+	addNamed(5106, "达那的长老", 30, 54, 29)  // 黄金羚羊：达那村长老（长老房间）
+	addNamed(5005, "福尔德的长老", 30, 54, 29) // 黄金羚羊：福尔德村长老
+	// 黄金羚羊之谜：装备心性之镜后，在采石场 6 楼遇敌「精灵的使者」打真实之眼
+	for _, z := range w.encounterZones("精灵的使者") {
+		where := "精灵的使者"
+		if f := w.game.Floors[z.Floor]; f != nil && f.Name != "" {
+			where += "（" + f.Name + "）"
+		}
+		add(30, where)
+		add(54, where)
+		add(29, where)
+	}
+	// 四宝玉之谜（事件 45）：宝珠怪不在 NPC 身上，是遇敌区域里的敌人，每个会出现的楼层列一个（双击传到区域里）。
+	for _, name := range []string{"宝珠地", "宝珠水", "宝珠风", "宝珠火"} {
+		for _, z := range w.encounterZones(name) {
+			where := name
+			if f := w.game.Floors[z.Floor]; f != nil && f.Name != "" {
+				where += "（" + f.Name + "）"
+			}
+			add(45, where)
+		}
+	}
+	// 动物园任务（事件 83）：园丁（伊甸园 7000 (171,72)）、抓雷尔胖、抓波波顿、凶恶的格尔希洛、不良少年
+	addNamed(7000, "园丁", 83)
+	add(83, "雷尔胖（伊甸园）")
+	add(83, "波波顿（伊甸园）")
+	add(83, "凶恶的格尔希洛（伊甸园）")
+	add(83, "不良少年（黑色的服）")
+	add(83, "不良少年（黑色的旗子）")
+	// 神秘老人任务（事件 84）：找宠物的小孩、奇特的石头、１层石柱、回报神秘老人拿 LV2 戒指（NpcWarp 已锁定）
+	addNamed(7000, "找宠物的小孩", 84)
+	addNamed(60016, "奇特的石头", 84)
+	addNamed(60011, "石柱", 84)
+	addNamed(7000, "神秘老人", 84)
+	// 流浪铸造师（事件 85）：交奇特的石头换加工投掷石
+	addNamed(7000, "流浪铸造师", 85)
+	// 龙穴之谜（事件 17）：三种龙是遇敌（４／５／６楼，需带龙的魅力之笛）；７楼奖励龙已由 ExChangeMan 提示
+	for _, name := range []string{"疾速之龙", "刚气之龙", "钢格之龙"} {
+		for _, z := range w.encounterZones(name) {
+			where := name
+			if f := w.game.Floors[z.Floor]; f != nil && f.Name != "" {
+				where += "（" + f.Name + "）"
+			}
+			add(17, where)
+		}
+	}
+	// 打矿（事件 27）：阿斯马尔原石是遇敌，阿斯玛鲁矿山１～３楼都有
+	for _, z := range w.encounterZones("阿斯马尔原石") {
+		where := "阿斯马尔原石"
+		if f := w.game.Floors[z.Floor]; f != nil && f.Name != "" {
+			where += "（" + f.Name + "）"
+		}
+		add(27, where)
+	}
 	w.qhints = map[int]string{}
 	for id, l := range lists {
 		w.qhints[id] = strings.Join(l, "、")
@@ -623,9 +1111,98 @@ func (w *World) questWarpDest(hint string) (floor, x, y, dir int, label string, 
 			continue
 		}
 		name, floorName := splitQuestWhere(part, floors)
-		fl, nx, ny, nd, found := w.locateQuestNPC(name, floorName)
+		var fl, nx, ny, nd int
+		var found bool
+		if name == "萨姆吉尔" && floorName == "五十年前的波拉岛" {
+			// 五十年前的波拉岛有多个同名萨姆吉尔，四圣石任务给公文的是 (306, 316) 的 mary02
+			fl, nx, ny, nd, found = 500, 306, 316, 6, true
+		} else if name == "雷尔胖" && floorName == "伊甸园" {
+			// 动物园任务：1 级雷尔胖出没区（伊甸园 7000，(119,57)-(132,82)），取区内可行走格子
+			if sx, sy, ok := w.walkableInRect(7000, 119, 57, 132, 82); ok {
+				return 7000, sx, sy, 4, part, true
+			}
+		} else if name == "波波顿" && floorName == "伊甸园" {
+			// 动物园任务：可捕捉波波顿出没区（伊甸园 7000，(162,170)-(184,183)），取区内可行走格子
+			if sx, sy, ok := w.walkableInRect(7000, 162, 170, 184, 183); ok {
+				return 7000, sx, sy, 4, part, true
+			}
+		} else if name == "凶恶的格尔希洛" && floorName == "伊甸园" {
+			// 动物园任务：凶悍的格尔希洛B（掉 19716）出没区（伊甸园 7000，(18,150)-(32,164)）
+			if sx, sy, ok := w.walkableInRect(7000, 18, 150, 32, 164); ok {
+				return 7000, sx, sy, 4, part, true
+			}
+		} else if name == "不良少年（黑色的服）" {
+			// 动物园任务：不良少年C（掉 19717 黑色的服）出没区（伊甸园 7000，(98,140)-(118,149)）
+			if sx, sy, ok := w.walkableInRect(7000, 98, 140, 118, 149); ok {
+				return 7000, sx, sy, 4, part, true
+			}
+		} else if name == "不良少年（黑色的旗子）" {
+			// 动物园任务：不良少年A（掉 19718 黑色的旗子）出没区（伊甸地下通道第一层 60041）
+			if sx, sy, ok := w.walkableInRect(60041, 1, 1, 50, 40); ok {
+				return 60041, sx, sy, 4, part, true
+			}
+		} else if name == "找宠物的小孩" {
+			// 神秘老人任务：固定 7000 (115,157)，已去掉 NpcWarp 换位
+			fl, nx, ny, nd, found = 7000, 115, 157, 5, true
+		} else if name == "奇特的石头" {
+			// 神秘老人任务：固定 60016 (6,6)，已去掉 NpcWarp 换位
+			fl, nx, ny, nd, found = 60016, 6, 6, 5, true
+		} else if name == "石柱" {
+			// 神秘老人任务：幻影之界１层石柱，固定 60011 (7,4)
+			fl, nx, ny, nd, found = 60011, 7, 4, 5, true
+		} else if name == "神秘老人" {
+			// 神秘老人任务：回报拿 LV2 魔法戒指，固定 7000 (105,96)
+			fl, nx, ny, nd, found = 7000, 105, 96, 5, true
+		} else if name == "哈罗山顶的医生" {
+			// 盐矿任务：NPC 名是咍罗山的医生，提示用哈罗山顶的医生；固定 20105 (16,20)
+			fl, nx, ny, nd, found = 20105, 16, 20, 6, true
+		} else if name == "祭司拉法特" {
+			// 火神祭：NPC 名是拉法特，提示用祭司拉法特；火山道场祭坛 7302 (22,21)
+			fl, nx, ny, nd, found = 7302, 22, 21, 4, true
+		} else if name == "布洛乌乌" {
+			// 拯救布洛多多：库沙达洞窟第一层 60072 (69,72)
+			fl, nx, ny, nd, found = 60072, 69, 72, 2, true
+		} else if name == "布洛沙达" {
+			// 拯救布洛多多：库沙达洞窟第一层 60072 (44,48)
+			fl, nx, ny, nd, found = 60072, 44, 48, 4, true
+		} else if name == "地城老人" {
+			// 拯救布洛多多：塔耳塔地城东北区提到阿谷拔的老人（citizen34）7107 (12,17)
+			fl, nx, ny, nd, found = 7107, 12, 17, 6, true
+		} else if name == "阿谷拔" && (floorName == "" || floorName == "萨伊洛山洞第四层") {
+			// 拯救布洛多多：给签名与骨头的阿谷拔；萨伊洛山洞第四层 60066 (52,49)
+			fl, nx, ny, nd, found = 60066, 52, 49, 6, true
+		} else if name == "库沙达" {
+			// 拯救布洛多多：交还布洛多多结案；库沙达洞窟第四层 60077 (40,40)
+			fl, nx, ny, nd, found = 60077, 40, 40, 6, true
+		} else if name == "欧司马" {
+			// 小小战士大大志向：加加百人道场师傅的房间 3008 (24,14) 交古瓜训练
+			fl, nx, ny, nd, found = 3008, 24, 14, 6, true
+		} else if name == "雅修" {
+			// 小小战士大大志向：玛丽娜丝便利商店买尼斯特产
+			fl, nx, ny, nd, found = 2009, 18, 44, 6, true
+		} else if name == "伊塔" {
+			// 风城小猪：三间都叫「伊塔工作室」，真伊塔在 60343 (22,21)
+			fl, nx, ny, nd, found = 60343, 22, 21, 4, true
+		} else if name == "布鲁斯壮" {
+			// 贪婪的林务局长：战斗型工头在 7454（同名对话型在 7453）
+			fl, nx, ny, nd, found = 7454, 10, 8, 6, true
+		} else if name == "柯比罗尔" {
+			// 贪婪的林务局长：战斗型局长在 7024（同名对话型在 7015）
+			fl, nx, ny, nd, found = 7024, 16, 3, 4, true
+		} else if name == "阿葵丽雅" {
+			// 水城顽皮公主：水精灵洞窟 60215 (13,11)
+			fl, nx, ny, nd, found = 60215, 13, 11, 4, true
+		} else if afl, ax, ay, aok := w.fiveBrothersAnswerPos(name, floorName); aok {
+			// 五兄弟之谜：各层正确答案选项（都叫「表示选择的图像」）
+			fl, nx, ny, nd, found = afl, ax, ay, 4, true
+		} else {
+			fl, nx, ny, nd, found = w.locateQuestNPC(name, floorName)
+		}
 		if !found {
 			if fl, nx, ny, nd, stood := w.guardianCatchDest(name, floorName); stood {
+				return fl, nx, ny, nd, part, true
+			}
+			if fl, nx, ny, nd, stood := w.encounterDest(name, floorName); stood {
 				return fl, nx, ny, nd, part, true
 			}
 			continue
@@ -651,6 +1228,103 @@ func (w *World) guardianCatchDest(name, floorName string) (floor, x, y, dir int,
 	}
 	x, y, dir, ok = w.standNear(catchFloor, 17, 20, 0)
 	return catchFloor, x, y, dir, ok
+}
+
+// encounterZone 是一个遇敌区域（encount.txt 的一行）的楼层与矩形（闭区间）。
+type encounterZone struct {
+	Floor, X1, Y1, X2, Y2 int
+}
+
+// encounterZones：会遇到这个名字的敌人的遇敌区域（enemy1 里同名的敌人 → 含它的队伍（group1）→ 用到这些队伍、机率大于 0、
+// 优先度不为 0 的区域（encount.txt））。区域按 encount.txt 的顺序回传。
+func (w *World) encounterZones(name string) []encounterZone {
+	if name == "" {
+		return nil
+	}
+	foes := map[int]bool{}
+	for id, en := range w.game.Battle.Enemies {
+		if en != nil && en.Name == name {
+			foes[id] = true
+		}
+	}
+	teams := map[int]bool{}
+	for gid, g := range w.game.Battle.Groups {
+		if g == nil {
+			continue
+		}
+		for _, eid := range g.Enemies {
+			if foes[eid] {
+				teams[gid] = true
+				break
+			}
+		}
+	}
+	var out []encounterZone
+	for _, a := range w.game.Battle.Areas {
+		if a.ZOrder == 0 {
+			continue
+		}
+		for i, gid := range a.Groups {
+			if teams[gid] && i < len(a.GroupProbs) && a.GroupProbs[i] > 0 {
+				out = append(out, encounterZone{a.Floor, a.X1, a.Y1, a.X2, a.Y2})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// walkableInRect 在指定楼层的矩形区域内找离中心最近、可行走且非传送点的格子。
+func (w *World) walkableInRect(floor, x1, y1, x2, y2 int) (x, y int, ok bool) {
+	f := w.game.Floors[floor]
+	if f == nil {
+		return 0, 0, false
+	}
+	cx, cy := (x1+x2)/2, (y1+y2)/2
+	best := -1
+	for tx := x1; tx <= x2; tx++ {
+		for ty := y1; ty <= y2; ty++ {
+			if !f.In(tx, ty) || !w.game.Tiles.Walkable(f, tx, ty) {
+				continue
+			}
+			if _, warp := w.game.WarpAt(floor, tx, ty); warp {
+				continue
+			}
+			if d := (tx-cx)*(tx-cx) + (ty-cy)*(ty-cy); best < 0 || d < best {
+				best, x, y = d, tx, ty
+			}
+		}
+	}
+	return x, y, best >= 0
+}
+
+// encounterDest：遇敌区域（宝珠怪这类敌人）传到区域里离中心最近、走得到、不是传送点的一格。楼层名对不上（非空时）就不算。
+func (w *World) encounterDest(name, floorName string) (floor, x, y, dir int, ok bool) {
+	for _, z := range w.encounterZones(name) {
+		f := w.game.Floors[z.Floor]
+		if f == nil || (floorName != "" && f.Name != floorName) {
+			continue
+		}
+		cx, cy := (z.X1+z.X2)/2, (z.Y1+z.Y2)/2
+		best := -1
+		for tx := z.X1; tx <= z.X2; tx++ {
+			for ty := z.Y1; ty <= z.Y2; ty++ {
+				if !f.In(tx, ty) || !w.game.Tiles.Walkable(f, tx, ty) {
+					continue
+				}
+				if _, warp := w.game.WarpAt(z.Floor, tx, ty); warp {
+					continue
+				}
+				if d := (tx-cx)*(tx-cx) + (ty-cy)*(ty-cy); best < 0 || d < best {
+					best, x, y = d, tx, ty
+				}
+			}
+		}
+		if best >= 0 {
+			return z.Floor, x, y, 0, true
+		}
+	}
+	return
 }
 
 // splitQuestWhere 把「名字（楼层名）」拆开。括号里得是真实的楼层名；名字本身带括号时整段当名字。

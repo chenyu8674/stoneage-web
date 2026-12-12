@@ -103,7 +103,7 @@ func (b *Battle) useItem2(f *Fighter, c Command, ev *[]Event) bool {
 			for _, i := range b.magicTargets(c.Target, false) {
 				t := b.F[i]
 				setMagicDef(t, kind+" turn "+strconv.Itoa(turn))
-				*ev = append(*ev, b.itemEvent(f, t, c, MagicHit, sprMagicDef))
+				*ev = append(*ev, withBarrier(b.itemEvent(f, t, c, MagicHit, sprMagicDef), t))
 			}
 		})
 	case "ITEM_useMagic":

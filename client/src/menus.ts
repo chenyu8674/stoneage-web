@@ -62,7 +62,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   chatLines: 6, chatColor: 0, voice: 3, bgmVolume: 15, bgmPitches: {}, seVolume: 15,
-  stereo: true, mute: false, smoothCursor: false, hideOthers: false, autoBattle: false, quickBattle: false, minimap: false,
+  stereo: true, mute: false, smoothCursor: false, hideOthers: false, autoBattle: false, quickBattle: false, minimap: true,
   showExp: true, mapArt: true,
 };
 const KEY = "sa.settings";
@@ -204,7 +204,10 @@ export class Menus {
       gold: () => this.items.inv.gold, send: (cmd, title = "", kinds = [], slots = [], prices = []) => host.vendor(cmd, title, kinds, slots, prices),
       chat: (t, c) => host.chat(t, c),
     });
-    this.quests = new QuestWindow({ ui, chat: (t, c) => host.chat(t, c), se: (no) => host.uiSe(no), refresh: () => host.questReq(), warp: (hint) => host.questWarp(hint) });
+    this.quests = new QuestWindow({
+      ui, chat: (t, c) => host.chat(t, c), se: (no) => host.uiSe(no), refresh: () => host.questReq(), warp: (hint) => host.questWarp(hint),
+      ensureOpen: () => { if (!this.quests.open) this.closeOthers() },
+    });
     this.actions = new ActionWindow({ ui, act: (no) => host.action(no), emote: (spr) => host.emote(spr) });
     this.family = new FamilyWindow({
       ui, canvas: host.canvas, send: (t) => host.family(t), reply: (w, b, d) => host.fmReply(w, b, d), chat: (t, c) => host.chat(t, c),
@@ -368,6 +371,13 @@ export class Menus {
         ui.text(gx + 4, 581, "GM", this.gm.open ? FONT.YELLOW : FONT.AQUA)
         if (ui.hovered("tb-gm")) ui.bottomLine = "GM 指令菜单。"
         if (ui.clicked("tb-gm")) this.toggleGm()
+
+        const rx = gx + gw + 6, rw = Math.ceil(measure("重复")) + 8
+        const last = this.gm.lastCmd
+        ui.hitBox(rx, 576, rx + rw, 600, "tb-gm-repeat")
+        ui.text(rx + 4, 581, "重复", last ? FONT.AQUA : FONT.GRAY)
+        if (ui.hovered("tb-gm-repeat")) ui.bottomLine = last ? `重复发送上一次 GM 指令：${last}` : "暂无上一次 GM 指令。"
+        if (ui.clicked("tb-gm-repeat") && last) this.gm.repeatLast()
     }
     const capName = this.host.status?.name ?? "";
     const cap = capName ? this.ai.captureOn(capName) : false;
@@ -691,7 +701,7 @@ export class Menus {
       this.host.chat(settings.showExp ? "开启经验显示！" : "关闭经验显示！", FONT.RED);
       this.changed();
     }
-    if (this.ui.hovered("sys-exp")) this.ui.bottomLine = "打完一场后要不要在聊天栏写得到的经验与物品。";
+    if (this.ui.hovered("sys-exp")) this.ui.bottomLine = "打完一场后要不要在聊天栏写得到的经验（掉落道具仍会显示）。";
     y2 += 34;
     // GM 指令：只有服务端发了 GM 选单（config.yaml 的 gms）才有
     if (this.gm.enabled && this.item(x + 140, y2, "    GM 指令    ", "sys-gm", FONT.YELLOW)) { this.systemOpen = false; this.gm.show(); }

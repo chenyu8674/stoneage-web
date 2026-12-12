@@ -21,7 +21,7 @@ EVENT:ITEM!=19726&ENDEV=84
 NomalWindowMsg:\n我最近领悟了一种新技术，可以将奇特的石头加工成很好用的东西哦！\n如果你有的话可以带来给我试试新技术吧！
 EventEnd
 
-EventNo:-1
+EventNo:85
 TYPE:ACCEPT
 EVENT:ITEM=19726
 AcceptMsg:\n咦～你身上这颗石头好特别！\n看起来应该是很好的铸造原料！\n可不可以交给我试试我新的铸造技术呀？

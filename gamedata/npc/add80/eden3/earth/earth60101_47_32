@@ -112,6 +112,7 @@ NomalWindowMsg:\n\nсбуъё║уФйгл╚п╩п╩дЦ╫БЁЩнр╣д╥Ёсгё╛уБйгнр╣др╩╣ЦпдрБё╛оёмШдэтздЦв
 ItemFullMsg:дЦиМио╤╚нВл╚╤Юакё╛╣хдЦуШюМр╩обтыю╢урнр╟и║╚║╚
 DelItem:19560
 GetRandItem:2282,2283,2284
+EndSetFlg:181
 EventEnd
 
 EventNo:-1
@@ -121,6 +122,7 @@ NomalWindowMsg:\n\nсбуъё║уФйгл╚п╩п╩дЦ╫БЁЩнр╣д╥Ёсгё╛уБйгнр╣др╩╣ЦпдрБё╛оёмШдэтздЦв
 ItemFullMsg:дЦиМио╤╚нВл╚╤Юакё╛╣хдЦуШюМр╩обтыю╢урнр╟и║╚║╚
 DelItem:19559
 GetRandItem:2278,2280,2281
+EndSetFlg:181
 EventEnd
 
 EventNo:-1
@@ -137,4 +139,5 @@ EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>90&ENDEV=83&ENDEV=171&ENDEV=172&ENDEV=173&ENDEV=174
 NomalWindowMsg:\n\nж╙╣юмеЁ╓ф╫╟╡нчйбж╝╨Сё╛нр©ирт╥епдакё║н╙ак╦пп╩дЦ╣д╦╤ЁЖё╛мЫ╨СдЦ©ирт╢Ью╢уДжИё╛хцнрх║╣цфДжп╣дт╙кьвЖЁиаИй╞╨СсКйь╩╓╬╚аИмЙЁифУт╪тздЦц╟оу╣дбцЁл╣╠жп╠ё╩╓дЦё║
+EndSetFlg:181
 EventEnd

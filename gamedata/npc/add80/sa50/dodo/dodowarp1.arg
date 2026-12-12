@@ -16,8 +16,15 @@ FreeMsg:我最喜欢吃巧克力了，为了报答你，就给你进去看看好了，但是不要跟别人说喔！
 DelItem:1480*1
 OVER
 
-####传送暴吃了巧克力####
+####传送暴有骨头KEY（巧克力已交过，可再进）####
 TALKEVENT2
+WARP:60075,40,47
+FREE:LV>89&ENDEV=4&ENDEV=81&NOWEV=125&ITEM=1481&ITEM=2414&ITEM!=1480
+FreeMsg:吼～又来了啊，队长还在等你呢，快进去吧！
+OVER
+
+####传送暴吃了巧克力####
+TALKEVENT3
 WARP:0,0,0
 FREE:LV>89&ENDEV=4&ENDEV=81&NOWEV=125&ITEM=1482&ITEM=2414
 FreeMsg:谢谢你的巧克力。
@@ -25,14 +32,14 @@ DelItem:1480*1
 OVER
 
 ####传送暴带回布洛多多####
-TALKEVENT3
+TALKEVENT4
 WARP:60077,40,47
 FREE:LV>89&ENDEV=4&ENDEV=81&ENDEV=125&PET>0-1042&ITEM=2414
 FreeMsg:你终于把布洛多多带回来了，快点进去和队长报告这个好消息吧。
 OVER
 
 ####传送暴完成任务####
-TALKEVENT4
+TALKEVENT5
 WARP:0,0,0
 FREE:LV>89&ENDEV=4&ENDEV=81&ENDEV=125&ITEM=2414
 FreeMsg:谢谢你的帮助，现在我们和飞龙们已和平相处了。

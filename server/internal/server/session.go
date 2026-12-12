@@ -513,7 +513,11 @@ func (s *session) handleWorld(m proto.Message) {
 	case *proto.QuestWarp:
 		w.QuestWarp(id, m.Hint)
 	case *proto.StayEncounter:
-		w.SetStayEncounter(id, m.On)
+		if m.Ready {
+			w.StayEncounterReady(id)
+		} else {
+			w.SetStayEncounter(id, m.On)
+		}
 	case *proto.GmCommand:
 		w.GmCommand(id, m.Text)
 	case *proto.ReturnHome:

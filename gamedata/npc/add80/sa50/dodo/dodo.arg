@@ -23,6 +23,16 @@ EVENT:LV>129&ENDEV=4&ENDEV=81&NOWEV=125&ITEM=1480
 NomalWindowMsg:谢谢你，帮我拿队长的签名回来。
 EventEnd
 
+####　丢了巧克力（还有骨头KEY）补发　####
+EventNo:-1
+TYPE:ACCEPT
+EVENT:LV>89&ENDEV=4&ENDEV=81&NOWEV=125&ITEM!=1480&ITEM!=1449&ITEM=1481
+AcceptMsg1:啊？巧克力不见了？没关系，我还有多的，再给你一块吧！这可是暴龙最爱吃的哦！
+ThanksMsg1:快拿去找暴龙吧，别再搞丢啦！
+GetItem:1480
+ItemFullMsg:你身上太多东西了喔！
+EventEnd
+
 ###　拿签名回来了　###
 EventNo:-1
 TYPE:ACCEPT

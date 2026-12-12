@@ -116,7 +116,7 @@ func (w *World) checkWarpMsg(p, n *entity, arg, talk string) int {
 		}
 		return 2
 	}
-	if !w.runEventAction(p, arg) {
+	if !w.runEventAction(p, n, arg) {
 		return 3
 	}
 	if msg, ok := data.ArgField(arg, "FreeMsg"); ok {
@@ -300,7 +300,7 @@ func (w *World) warpmanReply(p, n *entity, win *npcWindow, button int) {
 		w.sendWindow(p, n, "message", BtnOK, seqWarpManErr, npcText(msg))
 		return
 	}
-	if !w.runEventAction(p, arg) {
+	if !w.runEventAction(p, n, arg) {
 		return
 	}
 	if win.cost > 0 {
@@ -312,9 +312,11 @@ func (w *World) warpmanReply(p, n *entity, win *npcWindow, button int) {
 }
 
 // runEventAction 是 Action_RunDoEventAction 里有资料用到的几项，照原版顺序：AddGold（加钱，最多到金钱上限）、
-// DelGold（扣钱，不够说"你身上的钱不够喔！"）、DelItem（交出道具）、AddItem（拿到道具，逗号分开，空格不够说"物品栏空间不足！！"）。
+// DelGold（扣钱，不够说"你身上的钱不够喔！"）、DelItem（交出道具）、AddItem（拿到道具，逗号分开，空格不够说"物品栏空间不足！！"）、
+// DelPet / AddPet、Event_Now / Event_End / EvClr、NPCPOINT（NPC 自己跳到列出的点）。
 // 原版一项一项做，后面的失败时前面的已经做了（例如钱扣了、道具不够）；这里先全部检查，都可以才一起做。
-func (w *World) runEventAction(p *entity, arg string) bool {
+// n 是说话的 NPC（DelPet 的 Pet_Name、NPCPOINT 用）；没有就传 nil。
+func (w *World) runEventAction(p, n *entity, arg string) bool {
 	c := &p.char
 	delGold, hasDel := data.ArgField(arg, "DelGold")
 	if hasDel && c.Gold < data.Atoi(delGold) {
@@ -325,6 +327,15 @@ func (w *World) runEventAction(p *entity, arg string) bool {
 	if hasDelItem && !w.haveItems(p, parseNeeds(delSpec, ",", true)) {
 		w.sysMsg(p, "条件不足", colorYellow)
 		return false
+	}
+	delPet, hasDelPet := data.ArgField(arg, "DelPet")
+	if hasDelPet {
+		for _, c := range strings.Split(delPet, ",") {
+			if strings.Contains(c, "PET") && !exPetCheck(p, c, "", false) {
+				w.sysMsg(p, "条件不足", colorYellow)
+				return false
+			}
+		}
 	}
 	var adds []*data.ItemDef
 	if spec, ok := data.ArgField(arg, "AddItem"); ok {
@@ -338,8 +349,18 @@ func (w *World) runEventAction(p *entity, arg string) bool {
 			return false
 		}
 	}
+	addPet, hasAddPet := data.ArgField(arg, "AddPet")
+	if hasAddPet && p.pets.free() < 0 {
+		w.sysMsg(p, "宠物栏已经满了。", colorYellow)
+		return false
+	}
 	addGold, hasAdd := data.ArgField(arg, "AddGold")
-	if !hasAdd && !hasDel && !hasDelItem && len(adds) == 0 {
+	_, hasNow := data.ArgField(arg, "Event_Now")
+	_, hasEnd := data.ArgField(arg, "Event_End")
+	_, hasClr := data.ArgField(arg, "EvClr")
+	_, hasPoint := data.ArgField(arg, "NPCPOINT")
+	bbi, hasBBI := data.ArgField(arg, "CHANGEBBI")
+	if !hasAdd && !hasDel && !hasDelItem && !hasDelPet && !hasAddPet && len(adds) == 0 && !hasNow && !hasEnd && !hasClr && !hasPoint && !hasBBI {
 		return true // 没有任何动作
 	}
 	if hasAdd {
@@ -356,7 +377,64 @@ func (w *World) runEventAction(p *entity, arg string) bool {
 		w.addItem(p.inv, w.newItem(def))
 		w.sysMsg(p, "拿到"+def.Name+"。", colorYellow)
 	}
-	w.itemsChanged(p) // 金钱、道具、存档
+	if hasAdd || hasDel || hasDelItem || len(adds) > 0 {
+		w.itemsChanged(p) // 金钱、道具、存档
+	}
+	if hasDelPet && !w.exDelPets(p, n, arg, delPet, "") {
+		w.sysMsg(p, "条件不足", colorYellow)
+		return false
+	}
+	if hasAddPet && !w.exGetPet(p, addPet, 1) {
+		w.sysMsg(p, "宠物栏已经满了。", colorYellow)
+		return false
+	}
+	if s, ok := data.ArgField(arg, "Event_Now"); ok {
+		for _, f := range strings.Split(s, ",") {
+			p.setEventNow(data.Atoi(f))
+		}
+	}
+	if s, ok := data.ArgField(arg, "Event_End"); ok {
+		for _, f := range strings.Split(s, ",") {
+			ev := data.Atoi(f)
+			p.clearEventNow(ev)
+			p.setEventDone(ev)
+		}
+	}
+	if s, ok := data.ArgField(arg, "EvClr"); ok {
+		for _, f := range strings.Split(s, ",") {
+			p.clearEvent(data.Atoi(f))
+		}
+	}
+	if hasBBI {
+		// CHANGEBBI（_NPCCHANGE_PLAYERIMG）：改 CHAR_BASEIMAGENUMBER；MYBBI 变回原形。不存档，下线即消。
+		if strings.EqualFold(bbi, "MYBBI") {
+			p.changeBBI = 0
+		} else if id := data.Atoi(bbi); id > 0 {
+			p.changeBBI = id
+		}
+		w.updateSprite(p)
+	}
+	if p.questDirty {
+		w.flushQuests(p)
+		w.saveProgress(p)
+	}
+	// NPCPOINT：NPC 自己跳到列出的「楼层,x,y」（以 ";" 分开，随机挑一个）
+	if n != nil {
+		if spec, ok := data.ArgField(arg, "NPCPOINT"); ok {
+			var pts [][3]int
+			for _, s := range strings.Split(spec, ";") {
+				v := strings.Split(s, ",")
+				if len(v) < 3 {
+					continue
+				}
+				pts = append(pts, [3]int{data.Atoi(v[0]), data.Atoi(v[1]), data.Atoi(v[2])})
+			}
+			if len(pts) > 0 {
+				pt := pts[w.rnd.IntN(len(pts))]
+				w.npcWarp(n, pt[0], pt[1], pt[2])
+			}
+		}
+	}
 	return true
 }
 

@@ -188,7 +188,7 @@ func TestWarpManPassword(t *testing.T) {
 	}
 }
 
-// 抓宠传送只在玛丽娜丝渔村。点他说「要去哪里？」，说出暗语「柏克尔」传到楼层 41 的 50,57。
+// 抓宠传送只在玛丽娜丝渔村。点他说「要去哪里？」，说出暗语「柏克尔」传到楼层 41 的 47,54。
 func TestCaptureWarp(t *testing.T) {
 	w, db, g := setup(t)
 	if g.Floors[41] == nil {
@@ -220,8 +220,8 @@ func TestCaptureWarp(t *testing.T) {
 	}
 	w.Chat(int(c.ID), "near", "柏克尔", 0, 3)
 	ef, ok := find[*proto.EnterFloor](cl.take())
-	if !ok || ef.Floor != 41 || ef.X != 50 || ef.Y != 57 {
-		t.Fatalf("柏克尔应传到 41,50,57：%+v", ef)
+	if !ok || ef.Floor != 41 || ef.X != 47 || ef.Y != 54 {
+		t.Fatalf("柏克尔应传到 41,47,54：%+v", ef)
 	}
 }
 
@@ -258,12 +258,12 @@ func TestLevelWarp(t *testing.T) {
 		switch {
 		case strings.HasPrefix(word, "20级"):
 			low = word
-			if warp != "200,66,692" {
+			if warp != "10001,21,21" {
 				t.Fatalf("20 级坐标：%s", warp)
 			}
 		case strings.HasPrefix(word, "140级"):
 			high = word
-			if warp != "60051,60,45" {
+			if warp != "60052,38,21" {
 				t.Fatalf("140 级坐标：%s", warp)
 			}
 		}
@@ -280,15 +280,15 @@ func TestLevelWarp(t *testing.T) {
 	}
 	w.Chat(int(c.ID), "near", low, 0, 3)
 	ef, ok := find[*proto.EnterFloor](cl.take())
-	if !ok || ef.Floor != 200 || ef.X != 66 || ef.Y != 692 {
-		t.Fatalf("20 级应传到 200,66,692：%+v", ef)
+	if !ok || ef.Floor != 10001 || ef.X != 21 || ef.Y != 21 {
+		t.Fatalf("20 级应传到 10001,21,21：%+v", ef)
 	}
 	c2, cl2 := besideNPC(t, w, db, "grinder2", n)
 	w.Do(func() { w.players[int(c2.ID)].dir = 1 })
 	w.Chat(int(c2.ID), "near", high, 0, 3)
 	ef, ok = find[*proto.EnterFloor](cl2.take())
-	if !ok || ef.Floor != 60051 || ef.X != 60 || ef.Y != 45 {
-		t.Fatalf("140 级应传到 60051,60,45：%+v", ef)
+	if !ok || ef.Floor != 60052 || ef.X != 38 || ef.Y != 21 {
+		t.Fatalf("140 级应传到 60052,38,21：%+v", ef)
 	}
 }
 

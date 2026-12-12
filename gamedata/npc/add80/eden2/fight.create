@@ -52,6 +52,18 @@ graphicname=16911
 }
 
 {
+name=Å·Ë¾Âí
+floorid=3008
+borncenter=24,14,1,1
+dir=6
+createnum=1
+ignoreinvincible=1
+enemy=changeevent|file:add80/eden2/fight/fight-osma
+graphicname=16210
+}
+
+
+{
 name=Ï¯°Í¶÷
 floorid=7134
 borncenter=33,5,1,1
@@ -101,3 +113,14 @@ createnum=1
 enemy=npcgen_warp|file:add80/eden2/fight-eat1.arg
 }
 
+
+{
+name=ÑÅÐÞ
+floorid=2009
+borncenter=18,44,1,1
+dir=6
+createnum=1
+ignoreinvincible=1
+enemy=changeevent|file:add80/eden2/fight/fight-yaxiu
+graphicname=16065
+}

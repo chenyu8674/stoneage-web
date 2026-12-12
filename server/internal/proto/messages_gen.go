@@ -86,6 +86,7 @@ type BattleFighter struct {
 	RideHp     int    `json:"rideHp,omitempty"`
 	RideMaxHp  int    `json:"rideMaxHp,omitempty"`
 	FallSprite int    `json:"fallSprite,omitempty"`
+	Attrs      []int  `json:"attrs,omitempty"`
 }
 
 type InvItem struct {
@@ -145,6 +146,10 @@ type BattleEvent struct {
 	Level     int    `json:"level,omitempty"`
 	MaxHp     int    `json:"maxHp,omitempty"`
 	Att       string `json:"att,omitempty"`
+	Barrier   bool   `json:"barrier,omitempty"`
+	Absorb    int    `json:"absorb,omitempty"`
+	Reflect   int    `json:"reflect,omitempty"`
+	Vanish    int    `json:"vanish,omitempty"`
 }
 
 type ShopItem struct {
@@ -345,6 +350,13 @@ type BattleHelp struct {
 }
 
 func (*BattleHelp) MsgType() string { return "BattleHelp" }
+
+type StayEncounter struct {
+	On    bool `json:"on,omitempty"`
+	Ready bool `json:"ready,omitempty"`
+}
+
+func (*StayEncounter) MsgType() string { return "StayEncounter" }
 
 type JoinBattle struct {
 }
@@ -627,12 +639,6 @@ type QuestWarp struct {
 }
 
 func (*QuestWarp) MsgType() string { return "QuestWarp" }
-
-type StayEncounter struct {
-	On bool `json:"on,omitempty"`
-}
-
-func (*StayEncounter) MsgType() string { return "StayEncounter" }
 
 type GmDetailReq struct {
 	Kind string `json:"kind,omitempty"`
@@ -1197,6 +1203,8 @@ func DecodeClient(data []byte) (Message, error) {
 		m = &Vendor{}
 	case "BattleHelp":
 		m = &BattleHelp{}
+	case "StayEncounter":
+		m = &StayEncounter{}
 	case "JoinBattle":
 		m = &JoinBattle{}
 	case "Duel":
@@ -1279,8 +1287,6 @@ func DecodeClient(data []byte) (Message, error) {
 		m = &QuestReq{}
 	case "QuestWarp":
 		m = &QuestWarp{}
-	case "StayEncounter":
-		m = &StayEncounter{}
 	case "GmDetailReq":
 		m = &GmDetailReq{}
 	case "Logout":

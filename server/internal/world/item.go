@@ -121,6 +121,9 @@ func (w *World) equipSprite(e *entity) int {
 	if e.char.Pig > 0 {
 		return pigSprite // 乌力化中（_CHAR_complianceParameter 保留乌力的形象）
 	}
+	if e.changeBBI > 0 {
+		return e.changeBBI // NPC CHANGEBBI（_NPCCHANGE_PLAYERIMG）：伊塔变小猪等
+	}
 	if e.metamo != nil {
 		return e.metamo.sprite // 变身中（_CHAR_complianceParameter 保留变身的形象）
 	}

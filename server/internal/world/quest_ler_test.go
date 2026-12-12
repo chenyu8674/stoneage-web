@@ -374,11 +374,16 @@ func TestQuestEarthSpirit(t *testing.T) {
 	r.talk(elf)
 	r.flags("大地精灵 REQUEST 174", []int{171}, []int{172, 173, 174})
 
-	// 英嘉（7133）ACCEPT 172：给文件 19561，172 做完
+	// 英嘉（7133）ACCEPT 172：给文件 19561，172 做完（地精灵任务此时仍进行中，交还威灵石才 ENDEV=181）
 	engua := lerNPC(t, w, "eden2/fight/fight-engua")
 	r.talk(engua)
 	r.flags("英嘉 ACCEPT 172", []int{172}, []int{-172, 173, 174})
 	r.has(19561, 1)
+	w.Do(func() {
+		if w.players[r.id].eventDone(181) {
+			t.Fatal("英嘉处不应结案地精灵任务（ENDEV=181）")
+		}
+	})
 
 	// 少年（60040）有 ENDEV=83&NOWEV=174 → 60045 (1,6)，席格 ACCEPT 174：收文件，174 做完
 	boy := lerNPC(t, w, "zoo2/event83_17")
@@ -433,6 +438,11 @@ func TestQuestEarthSpirit(t *testing.T) {
 	if exCount(w, r.id, 2282)+exCount(w, r.id, 2283)+exCount(w, r.id, 2284) != 1 {
 		t.Fatal("大地精灵应给 2282..2284 之一")
 	}
+	w.Do(func() {
+		if !w.players[r.id].eventDone(181) {
+			t.Fatal("交还威灵石后应 ENDEV=181 结案地精灵任务")
+		}
+	})
 }
 
 // 雷尔任务（sa75/ler，事件 175、176）。

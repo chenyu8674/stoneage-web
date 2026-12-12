@@ -286,7 +286,7 @@ func TestGMTensei(t *testing.T) {
 	})
 }
 
-// 任务面板的转生提示（jobdaily_h5.txt 9101 / 9102）：80 级起，四个洞窟没做齐列"转生的条件"，做齐了列"漆黑洞窟·找精灵王转生"；6 转之后都不列。
+// 任务面板的转生提示（jobdaily_h5.txt）：9101 已从面板隐藏；四个洞窟做齐后列 9102「漆黑洞窟·找精灵王转生」；6 转之后不列。
 func TestTransQuestHints(t *testing.T) {
 	w, db, g := setup(t)
 	n := transNPC(t, w)
@@ -310,8 +310,8 @@ func TestTransQuestHints(t *testing.T) {
 		p.setEventDone(39)
 		p.setEventDone(40)
 	})
-	if q := ids(); q[9101].State != "未完成" || q[9102].ID != 0 || !strings.Contains(q[9101].Hint, "碧青") {
-		t.Fatalf("80 级缺洞窟应列转生的条件：%v", q)
+	if q := ids(); q[9101].ID != 0 || q[9102].ID != 0 {
+		t.Fatalf("9101 已隐藏，缺洞窟时也不应列 9102：%v", q)
 	}
 	w.Do(func() {
 		p := w.players[id]

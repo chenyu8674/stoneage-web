@@ -147,25 +147,13 @@ graphicname=100907
 
 {
 name=°¢¹È°Î
-floorid=60069
-borncenter=52,49
-dir=6
-time=1
-ignoreinvincible=1
-createnum=1
-enemy=npcgen_warpman|file:add80/sa50/dodo/dodowarp.arg
-graphicname=16405
-}
-
-{
-name=°¢¹È°Î
 floorid=60068
 borncenter=14,21
 dir=6
 time=1
 ignoreinvincible=1
 createnum=1
-enemy=changeevent|file:add80/sa50/dodo/dodo5.arg
+enemy=changeevent|file:add80/sa50/dodo/dodo3.arg
 graphicname=16405
 }
 
@@ -177,7 +165,7 @@ dir=6
 time=1
 ignoreinvincible=1
 createnum=1
-enemy=changeevent|file:add80/sa50/dodo/dodo5-1.arg
+enemy=changeevent|file:add80/sa50/dodo/dodo3.arg
 graphicname=16405
 }
 
@@ -189,7 +177,7 @@ dir=6
 time=1
 ignoreinvincible=1
 createnum=1
-enemy=changeevent|file:add80/sa50/dodo/dodo5-2.arg
+enemy=changeevent|file:add80/sa50/dodo/dodo3.arg
 graphicname=16405
 }
 
@@ -201,7 +189,7 @@ dir=4
 time=1
 ignoreinvincible=1
 createnum=1
-enemy=changeevent|file:add80/sa50/dodo/dodo5-3.arg
+enemy=changeevent|file:add80/sa50/dodo/dodo3.arg
 graphicname=16406
 }
 

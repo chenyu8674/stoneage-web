@@ -72,7 +72,20 @@ export class GmWindow {
 
 
   /** 有选单才是 GM */
-  get enabled() { return this.items.length > 0; }
+    get enabled() { return this.items.length > 0 }
+    get lastCmd(): string {
+        for (let i = this.history.length - 1; i >= 0; i--) {
+            if (this.history[i].kind === "cmd") return this.history[i].text
+        }
+        return ""
+    }
+    repeatLast(): boolean {
+        const cmd = this.lastCmd
+        if (!cmd) return false
+        this.addLog(cmd, "cmd")
+        this.host.send(cmd)
+        return true
+    }
 
   setMenu(items: GmItem[]) {
     this.items = items;
@@ -274,9 +287,11 @@ export class GmWindow {
       });
       if (!this.picker) return;
       const by = py + 78 + PICK_ROWS * ROW + 6;
-      ui.text(px + 24, by, `${hit.length} 项 ${p.page + 1}/${pages} 页`, FONT.AQUA);
-      if (p.page > 0 && ui.text(px + 170, by, "◀上一页", FONT.YELLOW, "gm-pk-prev")) p.page--;
-      if (p.page < pages - 1 && ui.text(px + 238, by, "下一页▶", FONT.YELLOW, "gm-pk-next")) p.page++;
+      ui.text(px + 20, by, `${hit.length} 项 ${p.page + 1}/${pages} 页`, FONT.AQUA)
+      if (p.page > 0 && ui.text(px + 152, by, "«10", FONT.YELLOW, "gm-pk-prev10")) p.page = Math.max(0, p.page - 10)
+      if (p.page > 0 && ui.text(px + 186, by, "◀上页", FONT.YELLOW, "gm-pk-prev")) p.page--
+      if (p.page < pages - 1 && ui.text(px + 234, by, "下页▶", FONT.YELLOW, "gm-pk-next")) p.page++
+      if (p.page < pages - 1 && ui.text(px + 282, by, "10»", FONT.YELLOW, "gm-pk-next10")) p.page = Math.min(pages - 1, p.page + 10)
     }
     if (ui.text(px + pw - 64, py + 20, "取　消", FONT.AQUA, "gm-pk-close")) { this.closePicker(); return; }
     this.detailFrame(px + pw, py);

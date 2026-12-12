@@ -204,7 +204,7 @@ func (w *World) sendBattleStart(m *entity, field, surprise int) {
 // fighterInfo 是一个战斗者在 B| 字串里的资料。
 func (w *World) fighterInfo(room *battleRoom, f *battle.Fighter) proto.BattleFighter {
 	bf := proto.BattleFighter{Slot: f.Slot, Name: f.Name, Sprite: f.Sprite,
-		Level: f.Level, HP: f.HP, MaxHp: f.MaxHP, Mp: f.MP, MaxMp: f.MaxMP}
+		Level: f.Level, HP: f.HP, MaxHp: f.MaxHP, Mp: f.MP, MaxMp: f.MaxMP, Attrs: f.Attr[:]}
 	if r := f.Ride; r != nil {
 		// 落马后换回拿武器的形象（BATTLE_changeRideImage）
 		bf.RideName, bf.RideLevel, bf.RideHp, bf.RideMaxHp = r.Name, r.Level, r.HP, r.MaxHP
@@ -483,7 +483,8 @@ func (w *World) resolveTurn(room *battleRoom) {
 			Result: string(x.Result), Damage: x.Damage, HP: x.HP, Dead: x.Dead, OK: x.OK, Skill: x.Skill,
 			Status: x.Status, Guardian: x.Guardian, Combo: x.Combo, ActorHp: x.ActorHP, MpDamage: x.MPDamage, Guarded: x.Guarded,
 			PetDamage: x.PetDamage, RideHp: x.RideHP, Fall: x.Fall, Effect: x.Effect, ActorMp: x.ActorMP, Shoot: x.Shoot, Fly: x.Fly,
-			Name: x.Name, Sprite: x.Sprite, Level: x.Level, MaxHp: x.MaxHP, Att: x.Att})
+			Name: x.Name, Sprite: x.Sprite, Level: x.Level, MaxHp: x.MaxHP, Att: x.Att,
+			Barrier: x.Barrier, Absorb: x.Absorb, Reflect: x.Reflect, Vanish: x.Vanish})
 	}
 	for _, m := range room.members {
 		m.client.Send(msg)
@@ -593,6 +594,9 @@ func (w *World) endBattle(room *battleRoom, win int) {
 func (w *World) endMember(e *entity, win int) string {
 	ft := e.fight
 	e.fight = nil
+	if e.stay {
+		e.stayAfter = time.Now().Add(15 * time.Second)
+	}
 	p := ft.b.F[ft.slot]
 	res := &proto.BattleEnd{Result: "lose"}
 	switch {
@@ -887,6 +891,9 @@ func (w *World) abandonBattle(e *entity) {
 		e.char.Pets = e.pets.String()
 	}
 	e.fight = nil
+	if e.stay {
+		e.stayAfter = time.Now().Add(15 * time.Second)
+	}
 	w.saveProgress(e)
 	switch {
 	case len(room.members) == 0:

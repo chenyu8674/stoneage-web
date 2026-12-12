@@ -521,7 +521,7 @@ graphicname=16046
 name=打工少年
 dir=6
 ignoreinvincible=1
-enemy=npcgen_man|file:genout/msg_5543_27_18
+enemy=changeevent|file:genout/msg_5543_27_18
 
 }
 #line 89

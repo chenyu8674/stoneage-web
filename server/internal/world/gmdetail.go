@@ -100,7 +100,8 @@ func (w *World) GmDetailReq(charID int, kind string, id int) {
 			add("属性 地%d 水%d 火%d 风%d", t.Attr[0]/10, t.Attr[1]/10, t.Attr[2]/10, t.Attr[3]/10)
 			rank := data.EnemyRank(t)
 			add("档次 %d", rank)
-			add("档位 体%d 腕%d 耐%d 敏%d", t.Base[0]+2, t.Base[1]+2, t.Base[2]+2, t.Base[3]+2)
+			b0, b1, b2, b3 := t.Base[0]+2, t.Base[1]+2, t.Base[2]+2, t.Base[3]+2
+			add("档位 体%d 腕%d 耐%d 敏%d (%d)", b0, b1, b2, b3, b0+b1+b2+b3)
 			add("成长 %s", petMaxGrowText(t.Base, rank))
 			k := float64(t.InitNum)
 			lv1 := battle.Derive(k*(float64(t.Base[0])+2.5), k*(float64(t.Base[1])+2.5), k*(float64(t.Base[2])+2.5), k*(float64(t.Base[3])+2.5))

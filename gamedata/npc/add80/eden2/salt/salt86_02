@@ -22,6 +22,7 @@ AcceptMsg:只要有了这张证就可以名正言顺地开采那神奇的岩盐？真是太棒了，拜托你果然
 ThanksMsg1:这么一来我也可以去开采岩盐了呢，真是太好了！
 ThanksMsg2:真是谢谢你啦，这次合作真是愉快啊！
 DelItem:20122
+EndSetFlg:73
 EventEnd
 
 #催促玩家进行任务

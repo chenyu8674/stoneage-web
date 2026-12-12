@@ -185,7 +185,7 @@ func (w *World) petTalkFlags(p *entity, seg string) {
 
 // petTalkRun 是 PetTalk_RunEvent：Action_RunDoEventAction（AddItem 等）、RandItem（RAND(0,10) > 9 才给）、LimitLevel。
 func (w *World) petTalkRun(p, o *entity, pet *Pet, seg string) bool {
-	if !w.runEventAction(p, seg) {
+	if !w.runEventAction(p, o, seg) {
 		return false
 	}
 	if v, ok := data.ArgField(seg, "RandItem"); ok {

@@ -52,7 +52,7 @@ var (
 	// questTbl：转生时数做完了几个，算进新的基本状态（NPC_TransmigrationQuestCheck）
 	transQuests = []int{1, 2, 4, 5, 8, 12, 14, 15, 16, 17, 19, 22, 27, 30, 31, 34, 35, 38, 44, 45}
 	// NPC_TransmigrationFlg_CLS：清掉旗标时保留的（_PROSK99）与每转补上的
-	transKeepEnd = []int{69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, 181}
+	transKeepEnd = []int{69, 70, 71, 72, 118, 122, 131, 127, 158, 159, 181}
 	transKeepNow = []int{69, 70, 71, 72}
 	transSetEnd  = []int{48, 49, 50, 51, 52, 179}
 	// 宠物转生后收走的道具（地 / 水 / 火 / 风灵项链与灵石，NPC_PetTransManStatus 的 DelItem）

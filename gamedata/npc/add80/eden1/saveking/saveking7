@@ -23,7 +23,6 @@ ThanksMsg4:\n这样吧，我把爸爸的通行证给你，守卫说不定会让你进去呢！
 Pet_Name:塔斯夫
 GetItem:19727
 DelPet:PET>0-810*1
-NpcWarp:7000.101.70,7000.160.112,7000.44.117,7000.23.96
 ItemFullMsg:你身上东西太多了，等你整理一下再来找我吧～～
 EventEnd
 

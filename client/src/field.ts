@@ -623,6 +623,20 @@ export class Field {
     return null;
   }
 
+    /** 屏幕点或格子上的可对话目标（NPC / 地上宠物），跳过玩家自身与路人遮挡 */
+    talkableAt(x: number, y: number, gx?: number, gy?: number): Actor | null {
+        for (let i = this.actorRects.length - 1; i >= 0; i--) {
+            const [a, x1, y1, x2, y2] = this.actorRects[i]
+            if ((a.kind === "npc" || a.kind === "pet") && x >= x1 && x < x2 && y >= y1 && y < y2) return a
+        }
+        if (gx !== undefined && gy !== undefined) {
+            for (const a of this.actors.values()) {
+                if ((a.kind === "npc" || a.kind === "pet") && a.x === gx && a.y === gy) return a
+            }
+        }
+        return null
+    }
+
   /**
    * 8 方向 BFS，只走已收到且可通行的格子，返回方向序列。目标不可达时走到离目标最近的可达格。
    * 传送点只能作为终点，避免路过时被传走。

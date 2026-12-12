@@ -155,8 +155,10 @@ export function smartChoose(s: AiSettings, c: SmartContext): AiCommand & { key: 
     else {
       const t = needs[0].x, deficit = needs[0].deficit;
       const single = heals.filter((m) => m.magicTarget === 1 || (m.magicTarget === 0 && t.slot === me));
-      const meat = items.find((it) => it.name.includes("肉") && it.memo.includes("耐久力"));
-      const healItems = items.filter((it) => it.memo.includes("耐久力") && it.memo.includes("回复"));
+      // 火神祭任务肉 20201..20204 不当补血肉用
+      const questMeat = (id: number) => id >= 20201 && id <= 20204
+      const meat = items.find((it) => it.name.includes("肉") && it.memo.includes("耐久力") && !questMeat(it.id));
+      const healItems = items.filter((it) => it.memo.includes("耐久力") && it.memo.includes("回复") && !questMeat(it.id));
       const pick = <T,>(list: T[], amount: (x: T) => number) =>
         [...list].sort((a, b) => amount(a) - amount(b)).find((x) => amount(x) >= deficit) ?? [...list].sort((a, b) => amount(b) - amount(a))[0];
       const m = pick(single, (x) => Number(x.magicOption) || 0), it = meat ?? pick(healItems, healAmount);

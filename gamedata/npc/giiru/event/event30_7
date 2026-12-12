@@ -2,8 +2,8 @@ NEWWARPMAN
 
 NOFREE
 FREE:LV>0
-NomalMsg:你已经答莱哈恩先生的请求了吗？
-PartyMsg:如果是舱成团钉我无法带烩你前进。
+NomalMsg:你已经答应哈恩先生的请求了吗？
+PartyMsg:如果是组成团钉我无法带烩你前进。
 OVER
 
 TALKEVENT1

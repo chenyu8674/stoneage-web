@@ -552,6 +552,9 @@ func (w *World) tickStayEncounter() {
 
 func (w *World) checkStayEncounter(e *entity) {
 	if e.stay && e.fight == nil && w.game.Battle != nil {
+		if !e.stayAfter.IsZero() && time.Now().Before(e.stayAfter) {
+			return
+		}
 		if a := w.game.Battle.AreaAt(e.floor, e.x, e.y); a != nil {
 			w.startBattle(e, a)
 		}
@@ -566,8 +569,20 @@ func (w *World) SetStayEncounter(charID int, on bool) {
 			return
 		}
 		e.stay = on
+		e.stayAfter = time.Time{}
 		if on {
 			w.checkStayEncounter(e)
 		}
+	})
+}
+
+// StayEncounterReady 客户端战斗动画播放结束、回到地图画面后调用：1 秒后允许下一场原地遇敌（含自动遇敌与恶魔宝石）。
+func (w *World) StayEncounterReady(charID int) {
+	w.Do(func() {
+		e := w.players[charID]
+		if e == nil || !e.stay {
+			return
+		}
+		e.stayAfter = time.Now().Add(time.Second)
 	})
 }

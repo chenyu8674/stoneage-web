@@ -237,9 +237,7 @@ func (b *Battle) magicRessurect(f *Fighter, c Command, ev *[]Event) {
 	case p <= 300:
 		effect = sprRevive2
 	}
-	if c.Magic.Func == "MAGIC_ResAndDef" {
-		effect = sprMagicDef
-	}
+	andDef := c.Magic.Func == "MAGIC_ResAndDef"
 	for _, i := range b.magicTargets(c.Target, true) {
 		t := b.F[i]
 		if b.PvP && t.Player {
@@ -253,12 +251,14 @@ func (b *Battle) magicRessurect(f *Fighter, c Command, ev *[]Event) {
 		if t.Pet {
 			t.AIDelta += aiFixPetRessurect
 		}
-		if c.Magic.Func == "MAGIC_ResAndDef" {
-			setMagicDef(t, opt)
-		}
 		e := b.magicEvent(f, t, c, MagicRevive, effect)
 		e.Damage = hp
 		*ev = append(*ev, e)
+		// 复活光/镜/守：复活后再挂光镜守（与 ITEM_ResAndDef、原版 MultiResAndDef 一致）
+		if andDef {
+			setMagicDef(t, opt)
+			*ev = append(*ev, withBarrier(b.magicEvent(f, t, c, MagicHit, sprMagicDef), t))
+		}
 	}
 }
 
@@ -273,6 +273,13 @@ func setMagicDef(t *Fighter, opt string) {
 	case strings.Contains(opt, "无"):
 		t.Vanish = n
 	}
+}
+
+// withBarrier 把目标当前的光镜守次数写进事件，供客户端画持续记号。
+func withBarrier(e Event, t *Fighter) Event {
+	e.Barrier = true
+	e.Absorb, e.Reflect, e.Vanish = t.Absorb, t.Reflect, t.Vanish
+	return e
 }
 
 func (b *Battle) magicStatusRecovery(f *Fighter, c Command, ev *[]Event) {
@@ -339,7 +346,7 @@ func (b *Battle) magicDef(f *Fighter, c Command, ev *[]Event) {
 	for _, i := range list {
 		t := b.F[i]
 		setMagicDef(t, c.Magic.Option)
-		*ev = append(*ev, b.magicEvent(f, t, c, MagicHit, sprMagicDef))
+		*ev = append(*ev, withBarrier(b.magicEvent(f, t, c, MagicHit, sprMagicDef), t))
 	}
 }
 

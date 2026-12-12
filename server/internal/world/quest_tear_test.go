@@ -198,9 +198,10 @@ func TestQuestUnmet(t *testing.T) {
 		}
 	})
 	m, l := avail()
-	for _, ev := range []int{39, 136} {
-		if q := m[ev]; q.State != "未满足" || !strings.Contains(q.Hint, "先完成：成人礼") {
-			t.Errorf("事件 %d 应未满足、还差成人礼：%+v", ev, q)
+	// 可接列表用日志编号：琉璃洞窟 22（事件 39）、泪之石 50（事件 136）、成人礼 4（事件 4）
+	for _, id := range []int{22, 50} {
+		if q := m[id]; q.State != "未满足" || !strings.Contains(q.Hint, "先完成：成人礼") {
+			t.Errorf("日志 %d 应未满足、还差成人礼：%+v", id, q)
 		}
 	}
 	if q := m[4]; q.State != "可接" {
@@ -209,20 +210,26 @@ func TestQuestUnmet(t *testing.T) {
 	if _, ok := m[224]; ok && g.Floors[7130] != nil {
 		t.Errorf("要精灵召唤任务的不应列：%+v", m[224])
 	}
-	seenUnmet := false
+	seenUnmet, prevID := false, -1
 	for _, q := range l {
-		if q.State == "未满足" {
-			seenUnmet = true
-		} else if seenUnmet {
+		unmet := q.State == "未满足"
+		if unmet != seenUnmet {
+			prevID = -1
+		}
+		if !unmet && seenUnmet {
 			t.Fatalf("可接的应排在未满足前面：%+v", l)
 		}
+		if q.ID < prevID {
+			t.Fatalf("同一状态应按编号从小到大：%+v", l)
+		}
+		seenUnmet, prevID = unmet, q.ID
 	}
 	w.Do(func() { w.players[id].setEventDone(4) })
 	m, _ = avail()
-	if q := m[136]; q.State != "可接" {
+	if q := m[50]; q.State != "可接" {
 		t.Errorf("做完成人礼后泪之石白天应可接：%+v", q)
 	}
-	if q := m[39]; q.State != "可接" {
+	if q := m[22]; q.State != "可接" {
 		t.Errorf("做完成人礼后琉璃洞窟应可接：%+v", q)
 	}
 }

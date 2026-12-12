@@ -144,7 +144,7 @@ func (b *Battle) useItem(f *Fighter, c Command, ev *[]Event) {
 			for _, i := range list {
 				t := b.F[i]
 				setMagicDef(t, kind+" turn "+strconv.Itoa(turn))
-				*ev = append(*ev, b.itemEvent(f, t, c, MagicHit, sprMagicDef))
+				*ev = append(*ev, withBarrier(b.itemEvent(f, t, c, MagicHit, sprMagicDef), t))
 			}
 		})
 	default:

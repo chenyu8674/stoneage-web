@@ -8,13 +8,14 @@ OVER
 
 TALKEVENT1
 WARP:5578,15,24
-FREE:ENDEV=81
+FREE:ENDEV=81,ITEM=19699
 FreeMsg:哦～～你是小组长的救命恩人，\n请进请进～～。OVER
 
 TALKEVENT2
 WARP:5577,15,24
-FREE:ITEM=19696
-FreeMsg:你身上有推荐函，好吧\n让你通过。OVER
+FREE:ENDEV!=81
+FreeMsg:你是来找小组长的吧，
+好～～请通过。OVER
 
 
 TALKEVENT3

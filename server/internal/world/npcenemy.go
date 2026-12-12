@@ -577,7 +577,7 @@ func (w *World) npcEnemyCheckFree(p, n *entity) ([3]int, bool, bool) {
 			i = 0
 		}
 		if party {
-			w.runEventAction(p, b) // Action_RunDoEventAction
+			w.runEventAction(p, n, b) // Action_RunDoEventAction
 		}
 		return pts[i], party, true
 	}

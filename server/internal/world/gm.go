@@ -573,7 +573,7 @@ func (w *World) gmCommand(e *entity, text string) bool {
 			w.petsChanged(e)
 			reply("得到 %s（%d 级，第 %d 格）", p.Name, p.Level, slot+1)
 		}
-	case "/petlv": // /petlv 格位 等级：照升级的方式长到那一级
+	case "/petlv": // /petlv 格位 等级：照升级的方式长到那一级（不超过宠物 LimitLevel）
 		slot, lv := num(1, 0, PetSlots-1), num(2, 1, MaxLevel)
 		if bad {
 			return usage()
@@ -585,9 +585,22 @@ func (w *World) gmCommand(e *entity, text string) bool {
 		case lv <= p.Level:
 			reply("%s 已经 %d 级了（只能往上升）", p.displayName(), p.Level)
 		default:
+			cap := petMaxLevel(p)
+			if lv > cap {
+				reply("%s 等级上限是 %d，升到上限为止", p.displayName(), cap)
+				lv = cap
+			}
 			ups := 0
-			for p.Level < lv && w.game.Battle.NextLevelExp(p.Level) > 0 {
-				ups += w.petGainExp(e, p, max(0, w.game.Battle.NextLevelExp(p.Level)-p.Exp))
+			for p.Level < lv {
+				next := w.game.Battle.NextLevelExp(p.Level)
+				if next <= 0 {
+					break
+				}
+				before := p.Level
+				ups += w.petGainExp(e, p, max(0, next-p.Exp))
+				if p.Level <= before {
+					break // 触到上限或经验表尽头时停，避免空转卡死
+				}
 			}
 			w.petsChanged(e)
 			reply("%s 升了 %d 级，现在 %d 级", p.displayName(), ups, p.Level)

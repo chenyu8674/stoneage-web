@@ -5,7 +5,7 @@
 //   开关：任务栏的"图鉴"或 Ctrl+A
 
 import type { PetInfo } from "./proto.gen.ts";
-import { PET_ALBUM_TBL } from "./albumdata.ts";
+import { PET_ALBUM_ATTR, PET_ALBUM_TBL } from "./albumdata.ts"
 import { FONT, SYS, measure, type Ui } from "./ui.ts";
 
 const MAX_PET_KIND = 570, PAGE = 8;
@@ -40,13 +40,26 @@ export class Album {
   private page = 0;
   private sel = -1;
 
-  /** 上线时读这个账号的相簿（LoadAlbum） */
+  /** 上线时读这个账号的相簿（LoadAlbum）：默认点亮所有宠物（仅名字、图片和属性） */
   load(account: string) {
-    this.key = `sa.album.${account}`;
-    this.list = Array.from({ length: MAX_PET_KIND }, () => ({ flag: 0, name: "" }));
+    this.key = `sa.album.${account}`
+    this.list = Array.from({ length: MAX_PET_KIND }, () => ({ flag: 0, name: "" }))
+    for (const [no, rawName, face] of PET_ALBUM_TBL) {
+      const name = rawName.trim()
+      if (no >= 0 && no < MAX_PET_KIND && name) {
+        this.list[no] = { flag: 3, name, face, attr: PET_ALBUM_ATTR[no] }
+      }
+    }
     try {
-      const saved = JSON.parse(localStorage.getItem(this.key) ?? "null");
-      if (saved && typeof saved === "object") for (const k in saved) if (Number(k) < MAX_PET_KIND) this.list[Number(k)] = saved[k];
+      const saved = JSON.parse(localStorage.getItem(this.key) ?? "null")
+      if (saved && typeof saved === "object") {
+        for (const k in saved) {
+          const idx = Number(k)
+          if (idx >= 0 && idx < MAX_PET_KIND && saved[k]?.flag >= 2 && saved[k]?.level !== undefined) {
+            this.list[idx] = saved[k]
+          }
+        }
+      }
     } catch { /* 坏掉就重来 */ }
   }
 
@@ -95,13 +108,15 @@ export class Album {
     const num = (v: number | undefined, w: number) => String(v ?? 0).padStart(w, " ");
     const e = this.sel >= 0 ? this.list[this.sel] : undefined;
     if (e && e.flag >= 2) {
-      const name = e.freeName ?? e.name;
-      ui.text(x + 13 + Math.max(0, (16 * 7 - measure(name)) / 2), y0, name, FONT.WHITE);
-      ui.text(x + 36, y0 + 22, num(e.level, 3), FONT.WHITE);
-      ui.text(x + 36, y0 + 46, num(e.maxHp, 4), FONT.WHITE);
-      ui.text(x + 108, y0 + 46, num(e.str, 3), FONT.WHITE);
-      ui.text(x + 36, y0 + 70, num(e.quick, 4), FONT.WHITE);
-      ui.text(x + 108, y0 + 70, num(e.def, 3), FONT.WHITE);
+      const name = e.freeName ?? e.name
+      ui.text(x + 13 + Math.max(0, (16 * 7 - measure(name)) / 2), y0, name, FONT.WHITE)
+      if (e.level !== undefined) {
+        ui.text(x + 36, y0 + 22, num(e.level, 3), FONT.WHITE)
+        ui.text(x + 36, y0 + 46, num(e.maxHp, 4), FONT.WHITE)
+        ui.text(x + 108, y0 + 46, num(e.str, 3), FONT.WHITE)
+        ui.text(x + 36, y0 + 70, num(e.quick, 4), FONT.WHITE)
+        ui.text(x + 108, y0 + 70, num(e.def, 3), FONT.WHITE)
+      }
       const bars: [string, string][] = [[SYS.GREEN, SYS.GREEN2], [SYS.AQUA, SYS.AQUA2], [SYS.RED, SYS.RED2], [SYS.YELLOW, SYS.YELLOW2]];
       (e.attr ?? []).forEach((a, i) => {
         const by = y0 + 99 + i * 20, w = Math.floor(a * 0.8);

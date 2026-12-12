@@ -9,6 +9,15 @@ EVENT:LV>129&EMDEV=125
 NomalWindowMsg:多亏你的帮助和库沙达的感情比较好了。
 EventEnd
 
+####　交还飞龙蛋（传去找真身）　####
+EventNo:-1
+TYPE:ACCEPT
+EVENT:LV>89&ENDEV=4&ENDEV=81&NOWEV=125&ITEM=1482&ITEM=2414
+AcceptMsg1:嗯～果然把蛋给拿回来了，为了感谢你，我会把布洛多多给你的，不过啊～～你得先找到真正的我啊！
+ThanksMsg1:去找真正的我吧！
+WARP:60067,121,8
+EventEnd
+
 ####　接任务中（身上有签名）　####
 EventNo:-1
 TYPE:MESSAGE

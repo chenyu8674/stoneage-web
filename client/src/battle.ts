@@ -42,6 +42,17 @@ const M_MYSELF = 0, M_OTHER = 1, M_ALLMYSIDE = 2, M_ALLOTHERSIDE = 3, M_ALL = 4,
 const MAGIC_FIELD_MAP = 2;
 const ITEM_EFFECT_USER = 100612; // SPR_item3
 const ELEM = ["", "地", "水", "火", "风"];
+/** 战斗悬浮用：attrs 为地水火风 0..100，显示成「地8 水2」；反转时加注 */
+function fighterAttrText(attrs: number[] | undefined, reversed = false): string {
+  const names = ["地", "水", "火", "风"]
+  const parts: string[] = []
+  for (let i = 0; i < 4; i++) {
+    const v = Math.round((attrs?.[i] ?? 0) / 10)
+    if (v > 0) parts.push(`${names[i]}${v}`)
+  }
+  if (parts.length === 0) return reversed ? "无属性（反转）" : ""
+  return parts.join(" ") + (reversed ? "（反转）" : "")
+}
 // 换宠物（BattleButtonPet）：MakeWindowDisp(520, 160, 271, 281)（不平移），底图 CG_BTL_PET_CHANGE_WND，收回钮 CG_BTL_PET_RETURN_BTN
 const PETCHG = { WND: 26040, RETURN_BTN: 26041, X: 520 + EDGE_X, Y: 160, W: 271, H: 281 };
 const ATR_ICONS: [number, number][] = [[25120, 25122], [25123, 25125], [25126, 25128], [25129, 25131]]; // CG_ATR_ICON_*_BIG / _SML
@@ -113,6 +124,9 @@ class Fighter {
   deadAt = 0;            // 倒地动画开始的时刻（播完放星星与 SE 6）
   stars = false;         // 倒地后头上绕着星星（set_piyo_loop）
   reversed = false;      // 属性反转中（BR，头上 SPR_zokusei）
+  absorb = 0;            // 光之精灵剩余次数（set_guard_mark）
+  reflect = 0;           // 镜之精灵
+  vanish = 0;            // 守之精灵
   private action = ANIM.STAND; private loop = true; private actAt = 0;
   private onHit: (() => void) | null = null; private hitDone = false;
   // 多段攻击：第一段走 onHit 结算，后面每段只做演出（挨打音效 + 火花），不重复扣血
@@ -138,7 +152,8 @@ class Fighter {
     if (this.loop || this.action === ANIM.STAND) return true;
     const def = assets.anim(this.f.sprite), act = def && findAction(def, this.dir, this.action);
     if (!act || act.frames.length === 0) return true;
-    return now - this.actAt - (this.pauseAt ? this.pauseMs : 0) >= act.frames.length * Math.max(1, act.ticks) * FRAME;
+    const sp = this.action === ANIM.STAND || this.action === ANIM.DEAD ? 1 : battleSpeed();
+    return now - this.actAt - (this.pauseAt ? this.pauseMs : 0) >= act.frames.length * Math.max(1, act.ticks) * FRAME / sp;
   }
   rect: [number, number, number, number] | null = null; // 上一帧画出的范围（点选目标用）
 
@@ -178,28 +193,23 @@ class Fighter {
     if (!act || act.frames.length === 0) return null;
     const ms = Math.max(1, act.ticks) * FRAME / (this.walkFast && this.action === ANIM.WALK ? 2 : 1)
       / (this.action === ANIM.STAND || this.action === ANIM.DEAD ? 1 : battleSpeed());
-    let i = Math.max(0, Math.floor((now - this.actAt) / ms)); // 动作可能在本帧稍后才开始（actAt 略大于 now）
+    const pos = Math.max(0, (now - this.actAt) / ms); // 动作可能在本帧稍后才开始（actAt 略大于 now）
+    let i = Math.floor(pos);
     if (i >= act.frames.length) {
       if (this.onHit && !this.hitDone) { this.hitDone = true; this.onHit(); } // 没有命中帧的动作在结束时触发
       if (this.loop) i %= act.frames.length;
       else if (this.dead || this.action === ANIM.DEAD) i = act.frames.length - 1;
       else { this.play(ANIM.STAND, now, true); act = findAction(def, this.dir, ANIM.STAND)!; i = 0; }
-    } else if (this.onHit) {
-      // 多段攻击（帖拉所伊朵这类）：攻击动画里有好几个命中帧，第一段结算伤害，其余每段只放挨打音效与火花；
-      // 击退与倒地留到最后一段（multiHit 由命中帧个数决定），否则第一下就把人打飞、后面全是空动作
-      const hitIdx: number[] = [];
-      for (let k = 0; k < act.frames.length; k++) if (HIT_EVENT(act.frames[k][3])) hitIdx.push(k);
-      this.multiHit = hitIdx.length > 1;
-      const lastHit = hitIdx.length ? hitIdx[hitIdx.length - 1] : -1;
-      for (let k = 0; k <= i; k++) {
-        const ev = act.frames[k][3];
-        if (!HIT_EVENT(ev) || this.hitAt.has(k)) continue;
-        this.hitAt.add(k);
-        this.hitMarker = ev;
-        this.hitTotal = hitIdx.length || 1;
-        this.hitProgress = hitIdx.length ? (hitIdx.indexOf(k) + 1) / hitIdx.length : 1;
-        if (!this.hitDone) { this.hitDone = true; this.onHit(); }
-        else if (this.onExtraHit) this.onExtraHit(ev, k === lastHit);
+    } else if (this.onHit && !this.hitDone) {
+      // 在最后一个命中帧的 50% 位置统一触发一次命中结算（伤害数字、血量变化与击退）
+      let lastHit = -1;
+      for (let k = act.frames.length - 1; k >= 0; k--) {
+        if (HIT_EVENT(act.frames[k][3])) { lastHit = k; break; }
+      }
+      if (lastHit >= 0 && pos >= lastHit + 0.5) {
+        this.hitMarker = act.frames[lastHit][3];
+        this.hitDone = true;
+        this.onHit();
       }
     }
     // 帧事件 1..9999 是音效（pattern.cpp），这一帧刚变成当前帧时放；画面帧率比动画慢时会跳过几帧，跳过的帧上的音效也补放
@@ -429,9 +439,10 @@ export class BattleScreen {
 
   private waitStep(ms: number, fn?: (now: number) => void): Step {
     let at = -1;
+    const dur = ms <= 1 ? ms : Math.max(FRAME, ms / battleSpeed());
     return (now) => {
       if (at < 0) { at = now; fn?.(now); }
-      return now - at >= ms;
+      return now - at >= dur;
     };
   }
 
@@ -580,7 +591,7 @@ export class BattleScreen {
       case "petout": {
         // BATTLE_PetOut（BS f1）：主人头上冒"Go!"（oft.cpp case 62），新的宠物从画面外跑进来
         const f: BattleFighter = { slot: e.target, name: e.name, sprite: e.sprite, level: e.level, hp: e.hp, maxHp: e.maxHp, mp: 0, maxMp: 0,
-          rideName: "", rideLevel: 0, rideHp: 0, rideMaxHp: 0, fallSprite: 0 };
+          rideName: "", rideLevel: 0, rideHp: 0, rideMaxHp: 0, fallSprite: 0, attrs: [] };
         const n = new Fighter(f);
         const off = f.slot < 10 ? 400 : -400;
         steps.push(this.waitStep(400, (now) => { this.popup(a, now, { icon: CG.ICON_GO }); }));
@@ -655,26 +666,36 @@ export class BattleScreen {
   }
 
   /**
-   * 咒术（BJ）：施法者转回原来的方向站着、身上放出 MAGIC_EFFECT_USER，接着每个对象身上放出效果动画（回复 / 状态 / 攻击魔法的图），
-   * 播完时一起结算：回复与复活冒绿字，攻击魔法冒红字，附加状态失败冒"Fail..."，闪开冒"Miss"。没有对象（MP 不够、沉默）时只冒"Fail..."。
+   * 咒术（BJ）：先在施法者身上放 MAGIC_EFFECT_USER（施放光芒），等它播完后再在目标身上放精灵 / 法术效果；
+   * 效果播完时一起结算：回复与复活冒绿字，攻击魔法冒红字，附加状态失败冒"Fail..."，闪开冒"Miss"。
    */
   private magicSteps(a: Fighter, group: BattleEvent[], userEffect = JUJUTU.EFFECT_USER): Step[] {
     const first = group[0];
     const steps: Step[] = [];
-    steps.push(this.waitStep(700, (now) => {
+    const sp = () => battleSpeed();
+    let castMs = 600;
+    // 1) 先播施法者身上的施放光芒（animOnce 已按 battleSpeed 加速，等待用同一套缩短后的时长）
+    steps.push(this.waitStep(1, (now) => {
       this.showSkill(first.skill, now);
-      // oft.cpp ATT_JUJUTSU → case 75：施法的人（人或宠物）不做攻击动作，只转回自己那一边的方向（我方 3、敌方 7）站着，
-      // 效果动画放在他身上（以前这里播攻击动作，宠物施法时会对着空气扑一下）
+      // oft.cpp ATT_JUJUTSU → case 75：施法的人（人或宠物）不做攻击动作，只转回自己那一边的方向站着
       a.dir = a.homeDir();
       a.play(ANIM.STAND, now, true);
       a.mp = first.actorMp;
-
-      this.animOnce(userEffect, a.x, a.y, now);
+      castMs = Math.max(400 / sp(), this.animOnce(userEffect, a.x, a.y, now));
       if (first.target < 0 && first.result === "fail") this.popup(a, now, { icon: CG.ICON_FAIL });
     }));
+    // 2) 等施放光芒播完（时长已含 battleSpeed，勿再除一次）
+    {
+      let at = -1;
+      steps.push((now) => {
+        if (at < 0) at = now;
+        return now - at >= Math.max(FRAME, castMs);
+      });
+    }
     const hits = group.filter((e) => e.target >= 0 && this.fighters.has(e.target));
     if (hits.length === 0) return steps;
-    let wait = 600;
+    let wait = 600 / sp();
+    // 3) 再播目标身上的精灵 / 法术动画
     steps.push(this.waitStep(1, (now) => {
       // 攻击魔法照 attmagic.bin 放动画（BuildAttackMagicData / RunTimeMagic）：显示方式 1 是画面上的固定位置（640 座标）；
       // 整排同时 / 全体同时是所有目标的中心 + (x, y) 放一次；其余每个目标的位置 + (x, y)，轮流的按时间差依次放
@@ -688,18 +709,19 @@ export class BattleScreen {
             x = sx + ts.reduce((s, t) => s + t.homeX, 0) / ts.length;
             y = sy + ts.reduce((s, t) => s + t.homeY, 0) / ts.length;
           }
-          wait = Math.max(wait, Math.min(2500, this.animOnce(first.effect, x, y, now)));
+          wait = Math.max(wait, Math.min(2500 / sp(), this.animOnce(first.effect, x, y, now)));
         } else {
           hits.forEach((e, i) => {
-            const t = this.fighters.get(e.target)!, delay = type === 0 ? 0 : i * slice;
-            wait = Math.max(wait, Math.min(2500, delay + this.animOnce(first.effect, t.homeX + sx, t.homeY + sy, now + delay)));
+            const t = this.fighters.get(e.target)!;
+            const delay = type === 0 ? 0 : i * slice / sp();
+            wait = Math.max(wait, Math.min(2500 / sp(), delay + this.animOnce(first.effect, t.homeX + sx, t.homeY + sy, now + delay)));
           });
         }
         return;
       }
       for (const e of hits) {
         const t = this.fighters.get(e.target)!;
-        if (e.effect) wait = Math.max(wait, Math.min(1500, this.animOnce(e.effect, t.x, t.y, now)));
+        if (e.effect) wait = Math.max(wait, Math.min(1500 / sp(), this.animOnce(e.effect, t.x, t.y, now)));
       }
     }));
     let at = -1;
@@ -714,6 +736,13 @@ export class BattleScreen {
     return steps;
   }
 
+  private applyBarrier(e: BattleEvent, t: Fighter) {
+    if (!e.barrier) return;
+    t.absorb = e.absorb || 0;
+    t.reflect = e.reflect || 0;
+    t.vanish = e.vanish || 0;
+  }
+
   private applyMagic(e: BattleEvent, t: Fighter, a: Fighter, now: number) {
     if (e.effect === 100606) t.reversed = e.ok; // MAGIC_AttReverse（BR）：头上的反转记号
     switch (e.result) {
@@ -724,6 +753,9 @@ export class BattleScreen {
         if (e.damage > 0 || e.mpDamage > 0 || e.result === "revive") sfx(102, t.x); // master：HP / MP 回复时 SE 102
         if (e.mpDamage > 0) { if (t !== a) t.mp += e.mpDamage; this.popup(t, now, { text: String(e.mpDamage), color: FONT.YELLOW, dy: 14 }); } // 对自己用时 actorMp 已经是回复后的
         if (e.petDamage > 0) this.popup(t, now, { text: String(e.petDamage), color: FONT.GREEN, dy: 25 });
+        break;
+      case "hit":
+        // 光 / 镜 / 守施放成功（MAGIC_MagicDef / ResAndDef 的第二段）
         break;
       case "fail":
         this.popup(t, now, { icon: CG.ICON_FAIL });
@@ -736,21 +768,24 @@ export class BattleScreen {
         this.applyHit(e, t, a, now, 0);
         return;
     }
+    this.applyBarrier(e, t);
     t.hp = e.hp; t.status = e.status;
     if (t.f.rideMaxHp > 0) t.rideHp = e.rideHp;
   }
 
-  /** 在 (x, y) 放一次动画（不循环）；回传播放时间（动画还没载入时按 600 毫秒） */
+  /** 在 (x, y) 放一次动画（不循环）；回传播放时间（已按 battleSpeed 缩短；动画还没载入时按 600 毫秒） */
   private animOnce(id: number, x: number, y: number, now: number): number {
     const def = this.host.assets.anim(id);
     const act = def && findAction(def, 0, ANIM.STAND);
-    const ms = act && act.frames.length > 0 ? act.frames.length * Math.max(1, act.ticks) * FRAME : 600;
+    const raw = act && act.frames.length > 0 ? act.frames.length * Math.max(1, act.ticks) * FRAME : 600;
+    const ms = Math.max(FRAME, raw / battleSpeed());
     let last = -1; // 放过音效的最后一帧
     this.fx.push({ at: now, ms, draw: (_k, age) => {
       if (age < 0) return; // 还没轮到（轮流攻击的时间差）
       const d = this.host.assets.anim(id), ac = d && findAction(d, 0, ANIM.STAND);
       if (!ac || ac.frames.length === 0) return;
-      const i = Math.min(ac.frames.length - 1, Math.floor(age / (Math.max(1, ac.ticks) * FRAME)));
+      const frameMs = Math.max(1, ac.ticks) * FRAME / battleSpeed();
+      const i = Math.min(ac.frames.length - 1, Math.floor(age / frameMs));
       // 咒术、技能的效果动画和角色一样由 pattern() 播：帧事件 1..9999 是音效（跳过的帧也补放）
       for (let k = last + 1; k <= i; k++) { const ev = ac.frames[k][3]; if (ev > 0 && ev < 10000) sfx(ev, x); }
       last = Math.max(last, i);
@@ -836,15 +871,20 @@ export class BattleScreen {
       steps.push(this.walkStep(a, () => front(t0)));
     } else {
       steps.push(this.waitStep(1, (now) => {
-        this.showSkill(first.skill, now);
+        this.showSkill(first.skill || (first.kind === "counter" ? "反击" : ""), now);
         this.skillIcon(a, first.icon, now);
         if (first.kind === "counter") this.popup(a, now, { icon: CG.ICON_COUNTER });
       }));
       steps.push(this.walkStep(a, () => front(t0)));
     }
+    let curTarget = t0.f.slot;
     for (const e of group) {
       const t = this.fighters.get(e.target);
       if (!t) continue;
+      if (t.f.slot !== curTarget) {
+        steps.push(this.walkStep(a, () => front(t)));
+        curTarget = t.f.slot;
+      }
       const g = e.guardian >= 0 ? this.fighters.get(e.guardian) : undefined;
       if (g) {
         // 守护者冲到被守护者身前替他挨打
@@ -853,35 +893,25 @@ export class BattleScreen {
           return [(fx + t.homeX) / 2, (fy + t.homeY) / 2];
         }, 200));
       }
-      // case 2：播攻击动作，命中帧结算并定住 hit stop（普通 8 帧、会心 32），动作播完后等 20 帧（STIMER）再走回去；连击直接接下一下
+      // case 2：播攻击动作，在最后一个命中帧的 50% 位置统一结算伤害数字与血量变化，动作播完后等 20 帧（STIMER）再走回去；连击直接接下一下
       let hit = false, at = 0, ended = 0;
       const strike = (now: number) => {
         if (hit) return;
-        hit = true; this.applyHit(e, g ?? t, a, now);
-        if (e.damage > 0 || e.result === "vanish" || e.result === "absorb") a.freeze(now, (e.result === "critical" ? 32 : 8) * FRAME);
+        hit = true;
+        a.multiHit = false;
+        this.applyHit(e, g ?? t, a, now);
       };
       steps.push((now) => {
         if (at === 0) {
           at = now;
           a.dir = dirToward(t.x - a.x, t.y - a.y);
-          a.play(ANIM.ATTACK, now, false, () => strike(this.vnow)); // 命中帧的时刻（不是这一步开始的时刻），否则挨打的动作一开始就已经播完
-          a.setExtraHit((mk, isLast) => {
-            const tg = g ?? t;
-            sfx(damageSe(mk), tg.x);
-            this.hitMark(tg, this.vnow, false, e.result === "critical"); // 会心的星星每段都要有
-            if (isLast) { // 最后一段才击退、击飞、倒地
-              // 补一次抖动：慢动作（slowUntil）靠 shakeUntil 算长度，不补的话多段攻击打死人没有慢放
-              tg.shakeUntil = this.vnow + (e.result === "critical" ? 32 : 8) * FRAME;
-              if (!e.fly && !e.guarded) this.knockback(tg, a, this.vnow, e.result === "critical", !!e.dead);
-              this.hitFinish(e, tg, a, this.vnow);
-            }
-          });
+          a.play(ANIM.ATTACK, now, false, () => strike(this.vnow));
         }
-        if (!hit && now - at > 2500) strike(now); // 动画数据没到时也不能卡住
+        if (!hit && now - at > 2500) strike(now);
         if (!hit) return false;
-        if (ended === 0 && a.idle(this.host.assets, now)) ended = now; // 攻击动作播完（回到站立）
+        if (ended === 0 && a.idle(this.host.assets, now)) ended = now;
         if (ended === 0 && now - at > 4000) ended = now;
-        return ended > 0 && now - ended >= (e.combo ? 0 : 20 * FRAME);
+        return ended > 0 && now - ended >= (e.combo ? 0 : 20 * FRAME / battleSpeed());
       });
       if (g) steps.push(this.moveStep(g, () => [g.homeX, g.homeY], 200));
     }
@@ -938,7 +968,7 @@ export class BattleScreen {
         if (!from) {
           from = [a.x, a.y]; start = now;
           const dx = t.x - from[0], dy = t.y - from[1], dist = Math.hypot(dx, dy);
-          ms = Math.max(120, dist / MISSILE.SPEED * FRAME);
+          ms = Math.max(FRAME, dist / MISSILE.SPEED * FRAME / battleSpeed());
           const crs = this.crs32(dx, dy), dir = dirToward(dx, dy);
           const img = kind === 1 ? MISSILE.ARROW + (crs >> 1) : kind === 2 ? MISSILE.AXE : MISSILE.STONE;
           const shadow = kind === 1 ? img + 20 : kind === 2 ? MISSILE.AXE_SHADOW : MISSILE.STONE_SHADOW;
@@ -990,7 +1020,7 @@ export class BattleScreen {
         let p: [number, number] = [a.x, a.y];
         const stops = [...hits.map((h) => ({ pt: [h.t.x, h.t.y] as [number, number], hit: h as Leg["hit"] })), { pt: [a.x, a.y] as [number, number], hit: null }];
         for (const s of stops) {
-          legs.push({ from: p, to: s.pt, ms: Math.max(100, Math.hypot(s.pt[0] - p[0], s.pt[1] - p[1]) / 24 * FRAME), hit: s.hit });
+          legs.push({ from: p, to: s.pt, ms: Math.max(FRAME, Math.hypot(s.pt[0] - p[0], s.pt[1] - p[1]) / 24 * FRAME / battleSpeed()), hit: s.hit });
           p = s.pt;
         }
         cur = [a.x, a.y];
@@ -1073,12 +1103,8 @@ export class BattleScreen {
         const crit = e.result === "critical";
         sfx(hitSe, t.x);
         this.hitMark(t, now, e.guarded, crit);
-        // 多段攻击时伤害数字也按段弹：每段弹总额的 1/N，最后一段补余数（总和不变）
-        const n = a.multiHit ? Math.max(1, a.hitTotal) : 1;
-        const shown = n > 1
-          ? (a.hitProgress >= 1 ? e.damage - Math.round(e.damage / n) * (n - 1) : Math.round(e.damage / n))
-          : e.damage;
-        this.popup(t, now, { text: String(shown), color: crit ? FONT.YELLOW : FONT.RED });
+        if (e.guarded) this.popup(t, now, { icon: CG.ICON_GUARD, dy: 16 });
+        this.popup(t, now, { text: String(e.damage), color: crit ? FONT.YELLOW : FONT.RED });
         if (e.mpDamage > 0) this.popup(t, now, { text: String(e.mpDamage), color: FONT.YELLOW, dy: 14 });
         t.play(e.guarded ? ANIM.GUARD : ANIM.DAMAGE, now);
         // hit stop：原地抖 8 帧（会心 32），然后被击退 52.5 像素（会心 81）、停 16 帧再走回原位（oft.cpp case 10..14）
@@ -1087,14 +1113,8 @@ export class BattleScreen {
         if (!a.multiHit && !e.fly && !e.guarded) this.knockback(t, a, now, crit, !!e.dead);
       }
     }
-    if (a.multiHit && a.hitProgress > 0 && a.hitProgress < 1) {
-      // 多段攻击：血条按段数分摊着掉（最后一段直接用 e.hp），不然第一下就空血
-      if (!t.hitHpStart) t.hitHpStart = t.hp;
-      t.hp = Math.round(t.hitHpStart + (e.hp - t.hitHpStart) * a.hitProgress);
-    } else {
-      if (a.multiHit) { t.hitHpStart = 0; }
-      t.hp = e.hp; t.status = e.status;
-    }
+    this.applyBarrier(e, t);
+    t.hp = e.hp; t.status = e.status; t.hitHpStart = 0;
     if (t.f.rideMaxHp > 0 && t.rideHp > 0) {
       // BATTLE_DamageSub：骑宠分到的伤害（BH 的 p），骑宠 HP 到 0 就落马，换回人的形象
       if (e.petDamage > 0) this.popup(t, now, { text: String(e.petDamage), color: FONT.RED, dy: 25 });
@@ -1131,9 +1151,10 @@ export class BattleScreen {
 
   /** 被击退：朝攻击者的反方向退 52.5 像素（会心 81），停 16 帧，再走回原位（倒下的 1 像素 / 帧、其余 2.5）。dying 为真时回到原位就倒下 */
   private knockback(t: Fighter, a: Fighter, now: number, crit: boolean, dying: boolean) {
+    if (t.motion) { if (dying) t.dying = true; return; }
     const dx = t.x - a.x, dy = t.y - a.y, len = Math.hypot(dx, dy) || 1, dist = crit ? 81 : 52.5;
     const shake = Math.max(0, t.shakeUntil - now);
-    t.motion = { phase: "back", from: [t.x, t.y], to: [t.x + dx / len * dist, t.y + dy / len * dist * 0.75], at: now + shake, ms: (crit ? 18 : 15) * FRAME };
+    t.motion = { phase: "back", from: [t.x, t.y], to: [t.x + dx / len * dist, t.y + dy / len * dist * 0.75], at: now + shake, ms: Math.max(FRAME, (crit ? 18 : 15) * FRAME / battleSpeed()) };
     t.dying = dying;
   }
 
@@ -1176,10 +1197,10 @@ export class BattleScreen {
         const k = Math.min(1, (now - m.at) / m.ms);
         f.x = m.from[0] + (m.to[0] - m.from[0]) * k; f.y = m.from[1] + (m.to[1] - m.from[1]) * k;
         if (k >= 1) {
-          if (m.phase === "back") f.motion = { phase: "wait", from: m.to, to: m.to, at: now, ms: 16 * FRAME };
+          if (m.phase === "back") f.motion = { phase: "wait", from: m.to, to: m.to, at: now, ms: Math.max(FRAME, 16 * FRAME / battleSpeed()) };
           else if (m.phase === "wait") {
             const d = Math.hypot(f.homeX - f.x, f.homeY - f.y);
-            f.motion = { phase: "return", from: [f.x, f.y], to: [f.homeX, f.homeY], at: now, ms: Math.max(1, d / (f.dying ? 1 : 2.5) * FRAME) };
+            f.motion = { phase: "return", from: [f.x, f.y], to: [f.homeX, f.homeY], at: now, ms: Math.max(FRAME, d / (f.dying ? 1 : 2.5) * FRAME / battleSpeed()) };
             f.play(ANIM.WALK, now, true);
           } else {
             f.motion = null;
@@ -1212,8 +1233,8 @@ export class BattleScreen {
     }
     if (this.banner.text && now < this.banner.until) {
       const w = measure(this.banner.text) + 24;
-      ui.box(VIEW_W / 2 - w / 2, 12, VIEW_W / 2 + w / 2, 34, "rgba(0,0,0,0.6)", true);
-      ui.texts.push({ x: VIEW_W / 2, y: 16, text: this.banner.text, color: FONT.YELLOW, align: "center" });
+      ui.box(VIEW_W / 2 - w / 2, 476, VIEW_W / 2 + w / 2, 498, "rgba(0,0,0,0.6)", true);
+      ui.texts.push({ x: VIEW_W / 2, y: 480, text: this.banner.text, color: FONT.YELLOW, align: "center" });
     }
     // SurprisalDisp：第一回合播完之前显示
     // 战场属性（BV）：画在左上角
@@ -1298,10 +1319,11 @@ export class BattleScreen {
   private drawBackground() {
     const ui = this.host.ui, t = this.tiles;
     if (!t || t.length < 400) return;
-    // 20×20 的图样斜向铺开；800×600 下 20×20 盖不满四角（原版 800 模式改用 33×33 的 .sabex），这里按 20 取模铺 30×30
+    // 20×20 的图样斜向铺开；800×600 下 20×20 盖不满四角，中间 20×20 居中显示，外围四角用边缘地块夹紧延展
     const R = 30, c = (R - 1) / 2;
     for (let i = 0; i < R; i++) for (let j = 0; j < R; j++) {
-      const n = t[((i + 25) % 20) * 20 + ((j + 25) % 20)];
+      const ti = Math.max(0, Math.min(19, i - 5)), tj = Math.max(0, Math.min(19, j - 5));
+      const n = t[ti * 20 + tj];
       if (!n) continue;
       ui.image(n, VIEW_W / 2 + (i - c) * 32 + (j - c) * 32, 300 + (i - c) * 24 - (j - c) * 24);
     }
@@ -1333,6 +1355,12 @@ export class BattleScreen {
         for (let i = 0; i < 3; i++) { const th = ((t + i * 20) % 60) / 60 * Math.PI * 2; this.animAt(FX.STAR, cx + Math.cos(th) * 24, cy + Math.sin(th) * 10, now); }
       }
       if (a.reversed && !a.dead) this.animAt(FX.REVERSE, a.x, a.y - 64, now); // BR：属性反转中（SPR_zokusei 循环）
+      // 光 / 镜 / 守持续记号（set_guard_mark）：无效 > 吸收 > 反射
+      if (!a.dead) {
+        if (a.vanish > 0) this.animAt(FX.BARRIER, a.x, a.y - 32, now);
+        else if (a.absorb > 0) this.animAt(FX.ABSORB, a.x, a.y - 32, now);
+        else if (a.reflect > 0) this.animAt(FX.MIRROR, a.x, a.y - 32, now);
+      }
     }
     for (const a of list) {
       // 头顶名字始终显示：还站着的人写「名字 LV」，自己与自己的宠物是黄字，敌方 1 级宠是紫色
@@ -1355,6 +1383,26 @@ export class BattleScreen {
         const rx = mx + 20, ry = my + 25;
         ui.image(CG.BAR_PET, rx, ry);
         ui.box(rx - 21, ry - 1, rx - 21 + Math.round(a.rideHp / a.f.rideMaxHp * 40), ry + 1, SYS.GREEN, true);
+      }
+    }
+    // 鼠标悬浮在任意战斗单位上时（含自己，无论是否有选目标绿框），在生命值上方显示属性，下方显示当前/总血量（有骑宠时一并显示）
+    for (let i = list.length - 1; i >= 0; i--) {
+      const a = list[i];
+      if (a.dead || !a.rect) continue;
+      const [x, y, w, h] = a.rect;
+      if (ui.mouse.x >= x && ui.mouse.x <= x + w && ui.mouse.y >= y && ui.mouse.y <= y + h) {
+        const cx = Math.round(x + w / 2), cy = Math.round(y + h + 4);
+        const attrLine = fighterAttrText(a.f.attrs, a.reversed);
+        let row = cy;
+        if (attrLine) {
+          ui.texts.push({ x: cx, y: row, text: attrLine, color: FONT.GREEN, align: "center" });
+          row += 15;
+        }
+        ui.texts.push({ x: cx, y: row, text: `${a.hp}/${a.f.maxHp}`, color: FONT.WHITE, align: "center" });
+        if (a.f.rideMaxHp > 0 && a.rideHp > 0) {
+          ui.texts.push({ x: cx, y: row + 15, text: `${a.rideHp}/${a.f.rideMaxHp}`, color: FONT.GREEN, align: "center" });
+        }
+        break;
       }
     }
   }

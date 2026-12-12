@@ -485,6 +485,7 @@ const app: App = {
         place: () => [field?.floor ?? -1, field?.self?.x ?? 0, field?.self?.y ?? 0],
         finish: (end) => {
           battle = null;
+          app.net?.send({ t: "StayEncounter", ready: true });
           // 战斗结束淡出，回到地图后原来的地图音乐从头播（之后照地图记号）
           if (!quick) audio.fadeOutBgm(() => audio.playBgm(fieldBgm));
           if (end && (end.levelUp > 0 || end.pets?.some((p) => p.levelUp > 0))) audio.se(211); // 升级（结果窗口）
@@ -500,9 +501,12 @@ const app: App = {
                   })
                   for (const p of ordered) targets.push({ target: p.slot + 1, hp: p.hp, maxHp: p.maxHp })
               }
+              // 火神祭四种任务肉：火山瑞德宝/拉斯基/耶普鲁/贝洛波波的肉，不吃也不丢
+              const questMeat = new Set([20201, 20202, 20203, 20204])
               for (const it of inventory.items) {
                   if (it.slot < 9 || it.image < 24000 || it.image > 24044) continue
                   if (!it.name.includes("肉")) continue
+                  if (questMeat.has(it.id)) continue
                   if (!it.memo.includes("耐久力")) {
                       app.net?.send({ t: "ItemDrop", slot: it.slot })
                       continue
@@ -538,6 +542,9 @@ const app: App = {
                 for (const p of m.pets ?? []) s += `[${p.name}：${p.exp}${p.levelUp > 0 ? " LvUp!" : ""}] `
                 if (m.items?.length) s += `得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`
                 chat(s.trim(), FONT.YELLOW)
+            } else if (!pvp && m.items?.length) {
+                // 经验显示关掉时仍要写掉落道具
+                chat(`战斗胜利，得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`, FONT.YELLOW)
             } else {
                 chat("战斗胜利", FONT.YELLOW)
             }
@@ -952,12 +959,18 @@ class FieldScreen implements Screen {
     if (this.moveMode) {
       if (mouse.clicked) this.moveMode = false;
       else if (grid && now - this.moveTick >= 250) { this.moveTick = now; this.talkTarget = null; f.target = grid; }
-    } else if (mouse.clicked && grid && now - this.moveTick >= 250) {
-      // 单击：点到 NPC（或地上的宠物）就走过去说话，点地面就走到那一格（两次点击至少间隔 250ms，MOVE_CLICK_WAIT_TIME）
-      this.moveTick = now;
-      const npc = f.actorAt(mouse.x, mouse.y);
-      if (npc && (npc.kind === "npc" || npc.kind === "pet")) { this.talkTarget = npc.id; f.target = [npc.x, npc.y]; } // 地上的宠物也能点来说话（PET_Talkfunc）
-      else { this.talkTarget = null; f.target = grid; }
+    } else if (mouse.clicked && grid) {
+        // 单击：优先检测 NPC（或地上的宠物），穿透玩家/骑宠遮挡且不受 250ms 走路节流影响
+        const npc = f.talkableAt(mouse.x, mouse.y, grid[0], grid[1])
+        if (npc) {
+            this.moveTick = now
+            this.talkTarget = npc.id
+            f.target = [npc.x, npc.y]
+        } else if (now - this.moveTick >= 250) {
+            this.moveTick = now
+            this.talkTarget = null
+            f.target = grid
+        }
     }
     // 地上的东西：滑鼠停着时下方显示名字（道具名、"N Stone"、宠物"名字  Lv：N"）
     const hov = f.actorAt(mouse.x, mouse.y);
@@ -1041,12 +1054,12 @@ class FieldScreen implements Screen {
       if (ui.textButton(8, 554, { near: "[附近]", party: "[队伍]", family: "[家族]", world: "[世界]", allserv: "[星球]" }[this.channel], FONT.YELLOW, "chan")) this.cycleChannel();
       if (this.channel === "party" && !partyActive() || this.channel === "family" && !inFamily) this.channel = "near";
     }
-    // 右上角：楼层名与坐标（原版的小地图位置）
+    // 右上角：楼层名与坐标、小地图、追踪中的任务
     const s = f.self;
     if (s && !this.menus.items.open && !this.menus.mapOpen && !this.menus.actions.open && !this.menus.vendor.open) {
-      ui.text(VIEW_W - 8 - measure(`${f.floorName}  ${s.x},${s.y}`), 68, `${f.floorName}  ${s.x},${s.y}`, FONT.WHITE);
-      if (settings.minimap && !this.menus.windowOpen() && !modal) this.menus.mapWnd.miniFrame(VIEW_W - 8 - 160, 88); // 右上角小地图（地图窗口里开关）
-      if (!this.menus.windowOpen() && !modal) this.menus.quests.hud(ui, settings.minimap ? 88 + 112 + 8 : 88); // 追踪中的任务
+      ui.text(VIEW_W - 8 - measure(`${f.floorName}  ${s.x},${s.y}`), 8, `${f.floorName}  ${s.x},${s.y}`, FONT.WHITE);
+      if (settings.minimap && !this.menus.windowOpen() && !modal) this.menus.mapWnd.miniFrame(VIEW_W - 8 - 160, 28); // 右上角小地图（地图窗口里开关）
+      if (!this.menus.windowOpen() && !modal) this.menus.quests.hud(ui, settings.minimap ? 28 + 112 + 8 : 28); // 追踪中的任务
     }
     ui.bottomLineY = 558; // 任务栏常驻在 576..600
     this.menus.frame();
@@ -1085,6 +1098,13 @@ class FieldScreen implements Screen {
     broadcast: () => familyStatus?.channel === 5,
     actions: () => this.menus.actions.toggle(),
     quests: () => this.menus.toggleQuests(),
+    isMuted: () => settings.mute,
+    toggleMute: () => {
+      settings.mute = !settings.mute;
+      saveSettings();
+      audio.apply();
+      chat(settings.mute ? "关闭声音！" : "开启声音！", FONT.RED);
+    },
     mailLamp: () => mailLamp,
     chat,
   });

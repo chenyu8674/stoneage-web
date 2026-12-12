@@ -15,6 +15,7 @@ export interface QuestHost {
   se(no: number): void;     // 界面音效
   refresh(): void;          // 向服务端要一次（QuestReq）
   warp(hint: string): void; // 双击详情里的一个目标（QuestWarp，只传这一个）
+  ensureOpen(): void;       // 打开前关掉互斥窗口（menus.closeOthers）
 }
 
 const W = 8, H = 8;         // 左边列表 512×384
@@ -25,7 +26,8 @@ const PAGE = 10, ROW = 24;
 const HUD_MAX = 4;          // 右上角最多列几项
 const SE_ACCEPT = 202, SE_DONE = 211;
 
-const isDone = (q: QuestEntry) => q.state.includes("完成") || q.state.includes("结束");
+// 「未完成」也含「完成」二字，不能当已完成
+const isDone = (q: QuestEntry) => (q.state.includes("完成") || q.state.includes("结束")) && !q.state.includes("未完成")
 
 export class QuestWindow {
   open = false;
@@ -35,6 +37,7 @@ export class QuestWindow {
   private name = "";
   private loaded = false; // 收过第一份清单（之后的差异才提示）
   private lastWarp = { key: "", at: 0 };
+  private lastHud = { id: -1, at: 0 };
   private pinned: { tab: number; key: string } | null = null; // 单击锁定的详情
   private host: QuestHost;
 
@@ -75,27 +78,79 @@ export class QuestWindow {
       if (changed) this.save();
     }
     this.quests = list; this.loaded = true;
-    this.page = Math.min(this.page, Math.max(0, Math.ceil(list.length / PAGE) - 1));
+    this.page = Math.min(this.page, Math.max(0, Math.ceil(this.currentList().length / PAGE) - 1));
   }
 
-  toggle() { this.open = !this.open; this.pinned = null; if (this.open) { this.page = 0; this.host.refresh(); } }
+  /** 菜单开关：打开时默认进「进行中」 */
+  toggle() {
+    if (this.open) { this.open = false; this.pinned = null; return }
+    this.show()
+  }
+
+  /** 打开任务窗口（默认进行中）；传入任务则翻到并锁定该项 */
+  show(focus?: QuestEntry) {
+    this.host.ensureOpen()
+    this.open = true
+    this.tab = 0
+    this.page = 0
+    this.pinned = null
+    this.host.refresh()
+    if (focus) this.focusInProgress(focus)
+  }
+
+  /** 在「进行中」里选中并翻到指定任务 */
+  private focusInProgress(focus: QuestEntry) {
+    const list = this.currentList()
+    const i = list.findIndex((q) => q.id === focus.id)
+    if (i < 0) return
+    this.page = Math.floor(i / PAGE)
+    this.pinned = { tab: 0, key: this.questKey(list[i]) }
+  }
+
   available: QuestEntry[] = []; // 可以接的任务（服务端 availableQuests）
-  tab = 0;                      // 0 我的任务、1 可接任务
+  tab = 0;                      // 0 进行中、1 可接、2 已完成、3 全部
+
+  private currentList(): QuestEntry[] {
+    const byId = (a: QuestEntry, b: QuestEntry) => a.id - b.id || a.name.localeCompare(b.name);
+    const inProgress = this.quests.filter((q) => !isDone(q)).sort(byId);
+    const canTake = this.available.filter((q) => q.state === "可接").sort(byId);
+    const done = this.quests.filter((q) => isDone(q)).sort(byId);
+    if (this.tab === 0) return inProgress;
+    if (this.tab === 1) return canTake;
+    if (this.tab === 2) return done;
+    return [...inProgress, ...this.available, ...done].sort(byId);
+  }
 
   /** 追踪中、还没完成的任务 */
   tracking(): QuestEntry[] { return this.quests.filter((q) => this.tracked.has(q.id) && !isDone(q)); }
 
-  /** 地图画面右上角（楼层名下面）：追踪中的任务与提示 */
+  /** 地图画面右上角（楼层名下面）：追踪中的任务与提示；双击名称 / 提示打开并选中该任务 */
   hud(ui: Ui, top = 88) {
     let y = top;
-    for (const q of this.tracking().slice(0, HUD_MAX)) {
+    this.tracking().slice(0, HUD_MAX).forEach((q, i) => {
       const t = `◆ ${q.name}`;
-      ui.text(VIEW_W - 8 - measure(t), y, t, FONT.YELLOW); y += 17;
+      const id = `quest-hud-${i}`;
+      if (ui.text(VIEW_W - 8 - measure(t), y, t, FONT.YELLOW, id)) this.onHudClick(q);
+      if (ui.hovered(id)) ui.bottomLine = "双击打开任务并选中此项";
+      y += 17;
       if (q.hint) { // 提示只列第一个 NPC（全部在任务窗口里）
         const [first, ...rest] = q.hint.split("、"), h = `→ ${first}${rest.length ? " …" : ""}`;
-        ui.text(VIEW_W - 8 - measure(h), y, h, FONT.AQUA); y += 17;
+        const hid = `quest-hud-h${i}`;
+        if (ui.text(VIEW_W - 8 - measure(h), y, h, FONT.AQUA, hid)) this.onHudClick(q);
+        if (ui.hovered(hid)) ui.bottomLine = "双击打开任务并选中此项";
+        y += 17;
       }
-    }
+    });
+  }
+
+  private onHudClick(q: QuestEntry) {
+    const now = performance.now();
+    const dbl = this.lastHud.id === q.id && now - this.lastHud.at < 400;
+    this.lastHud = { id: q.id, at: now };
+    if (!dbl) return;
+    this.lastHud.at = 0;
+    this.host.se(SE_ACCEPT);
+    this.show(q);
   }
 
   frame(rects: [number, number, number, number][], esc: boolean) {
@@ -105,7 +160,13 @@ export class QuestWindow {
     ui.bottomLine = "单击任务锁定详情，在右边双击要找的人传送";
     ui.window(x, y, W, H, "quest-wnd");
     rects.push([x, y, x + W * 64, y + H * 48]);
-    const list = this.tab === 0 ? this.quests : this.available, avail = this.tab === 1;
+    const byId = (a: QuestEntry, b: QuestEntry) => a.id - b.id || a.name.localeCompare(b.name);
+    const inProgress = this.quests.filter((q) => !isDone(q)).sort(byId);
+    const canTakeList = this.available.filter((q) => q.state === "可接").sort(byId);
+    const doneList = this.quests.filter((q) => isDone(q)).sort(byId);
+    const allList = [...inProgress, ...this.available, ...doneList].sort(byId);
+    const lists = [inProgress, canTakeList, doneList, allList] as const;
+    const list = lists[this.tab] ?? inProgress;
     let hover = null as QuestEntry | null; // 在 forEach 里设，as 免得 TS 把它收窄成 null
     let locked = null as QuestEntry | null;
     if (this.pinned && this.pinned.tab === this.tab) {
@@ -113,19 +174,33 @@ export class QuestWindow {
       if (!locked) this.pinned = null;
     }
     const pages = Math.max(1, Math.ceil(list.length / PAGE));
-    // 分页：我的任务（原版的任务查询）/ 可接任务（额外新功能：现在找 NPC 就能接的委托在前；还差前置的"未满足"排在后面，灰字）
-    const canTake = this.available.filter((q) => q.state === "可接").length;
-    (["我的任务", `可接任务（${canTake}）`] as const).forEach((t, k) => {
-      if (ui.text(x + 28 + k * 110, y + 16, k === this.tab ? `【${t}】` : `　${t}　`, k === this.tab ? FONT.YELLOW : FONT.AQUA, `quest-tab${k}`) && k !== this.tab) { this.tab = k; this.page = 0; this.pinned = null; }
+    if (this.page >= pages) this.page = pages - 1;
+    // 分页：进行中 / 可接 / 已完成 / 全部
+    const tabs = [
+      `进行中(${inProgress.length})`,
+      `可接(${canTakeList.length})`,
+      `已完成(${doneList.length})`,
+      `全部(${allList.length})`,
+    ] as const;
+    let tx = x + 24;
+    tabs.forEach((t, k) => {
+      if (ui.text(tx, y + 16, t, k === this.tab ? FONT.YELLOW : FONT.AQUA, `quest-tab${k}`) && k !== this.tab) {
+        this.tab = k;
+        this.page = 0;
+        this.pinned = null;
+      }
+      tx += measure(t) + 16;
     });
-    const sub = `共 ${list.length} 项　第 ${this.page + 1} / ${pages} 页`;
-    ui.text(x + W * 64 - 28 - measure(sub), y + 16, sub, FONT.GRAY);
+    const sub = `第 ${this.page + 1} / ${pages} 页`;
+    ui.text(x + W * 64 - 24 - measure(sub), y + 16, sub, FONT.GRAY);
     ui.text(x + 28, y + 44, "追踪", FONT.AQUA); ui.text(x + 84, y + 44, "编号", FONT.AQUA);
     ui.text(x + 136, y + 44, "任务", FONT.AQUA); ui.text(x + W * 64 - 28 - measure("状态"), y + 44, "状态", FONT.AQUA);
     ui.box(x + 24, y + 62, x + W * 64 - 24, y + 63, "rgba(255,255,255,0.25)", true);
-    if (list.length === 0) ui.text(x + 28, y + 72, avail ? "现在没有可以接的任务。" : "目前没有任务记录。", FONT.GRAY);
+    const emptyMsgs = ["目前没有进行中的任务。", "现在没有可以接的任务。", "目前没有已完成的任务。", "目前没有任务记录。"] as const;
+    if (list.length === 0) ui.text(x + 28, y + 72, emptyMsgs[this.tab] ?? "目前没有任务记录。", FONT.GRAY);
     list.slice(this.page * PAGE, this.page * PAGE + PAGE).forEach((q, i) => {
-      const ry = y + 70 + i * ROW, done = isDone(q), on = !avail && this.tracked.has(q.id), unmet = avail && q.state === "未满足";
+      const ry = y + 70 + i * ROW, done = isDone(q), unmet = q.state === "未满足", avail = q.state === "可接" || unmet;
+      const on = !done && !avail && this.tracked.has(q.id);
       const rowId = `quest-r${i}`, held = locked === q;
       if (held) ui.box(x + 24, ry - 3, x + W * 64 - 24, ry + ROW - 5, "rgba(255,220,80,0.16)", true);
       if (ui.hitBox(x + 24, ry - 3, x + W * 64 - 24, ry + ROW - 5, rowId, false)) {
@@ -141,7 +216,7 @@ export class QuestWindow {
       }
       ui.text(x + 84, ry, String(q.id), FONT.WHITE);
       ui.text(x + 136, ry, q.name, done || unmet ? FONT.GRAY : on ? FONT.YELLOW : FONT.WHITE);
-      ui.text(x + W * 64 - 28 - measure(q.state), ry, q.state, done ? FONT.GREEN : unmet ? FONT.GRAY : FONT.YELLOW);
+      ui.text(x + W * 64 - 28 - measure(q.state), ry, q.state, done ? FONT.GREEN : unmet ? FONT.GRAY : avail ? FONT.AQUA : FONT.YELLOW);
     });
     const by = y + H * 48 - 60;
     if (this.page > 0 && ui.text(x + 28, by, "《 上一页", FONT.AQUA, "quest-prev")) this.page--;
@@ -164,6 +239,8 @@ export class QuestWindow {
     this.lastWarp.at = 0;
     this.host.se(217);
     this.host.warp(target);
+    this.open = false;
+    this.pinned = null;
   }
 
   /** 右边的说明框。锁定时一直显示那一项；没锁定时显示鼠标停着的那一项。每个「找」的人可以双击传送。 */

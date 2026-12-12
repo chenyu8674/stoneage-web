@@ -1,8 +1,8 @@
 NomalMainMsg:这里是飞龙航空本部，闲杂人等不要来这里影响我们的精密的工作。
 
-EventNo:-1
+EventNo:81
 TYPE:MESSAGE
-EVENT:ENDEV=81&ITEM=19699&ITEM=19698,
+EVENT:NOWEV=81&ITEM=19699&ITEM=19698,
 NomalWindowMsg:喔～～太好了有了报告书，\n我的研究更加完整了，太好了。\n这一次的研究报告一定可以让飞龙一举突破长程飞行的困境。\n来～～给你赏金表达对你的感谢。
 GetStone:200000
 StoneFullMsg:你身上已经有很多石币了...
@@ -10,6 +10,7 @@ ItenmFullMsg:你的东西也太多了吧？
 DelItem:19699*1,19698*1,
 ItemFullMsg:你的东西也太多了吧？
 GetItem:20228
+EndSetFlg:81
 EventEnd
 
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"sa/server/internal/proto"
 	"sa/server/internal/store"
@@ -318,5 +319,42 @@ func TestGMSetPasswordAndSecret(t *testing.T) {
 	}
 	if err := db.ResetPassword(ctx, "victim_acc", "81dc9bdb52d04dc20036dbd8313ed055", "00000000000000000000000000000000"); err != nil { // md5("1234")
 		t.Fatalf("新安全码应能找回密码：%v", err)
+	}
+}
+
+// /petlv 不能超过宠物 LimitLevel，否则会在空转循环里卡死。
+func TestGMPetLvRespectsLimitLevel(t *testing.T) {
+	w, db, g := setup(t)
+	w.GMs = map[string]bool{"boss": true}
+	c := newChar(t, db, "Boss", 1000, 47, 82)
+	cl := &gmClient{account: "boss"}
+	w.Enter(c, cl)
+	w.Do(func() {})
+	cl.take()
+	ene := petEnemy(t, g, 1)
+	w.GmCommand(int(c.ID), fmt.Sprintf("/pet %d 1", ene.ID))
+	w.Do(func() {
+		p := w.players[int(c.ID)].pets.Pets[0]
+		if p == nil {
+			t.Fatal("应有宠物")
+		}
+		p.LimitLevel = 30
+		p.Level = 28
+		p.Exp = 0
+	})
+	done := make(chan int, 1)
+	go func() {
+		w.GmCommand(int(c.ID), "/petlv 0 100")
+		var lv int
+		w.Do(func() { lv = w.players[int(c.ID)].pets.Pets[0].Level })
+		done <- lv
+	}()
+	select {
+	case lv := <-done:
+		if lv != 30 {
+			t.Fatalf("应停在上限 30，实际 %d", lv)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("/petlv 超过 LimitLevel 时卡住未返回")
 	}
 }

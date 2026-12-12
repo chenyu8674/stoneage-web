@@ -155,6 +155,7 @@ func (w *World) exMessage(p, n *entity, b string, evNo int, st exState) {
 	if !say {
 		w.exWindow(p, n, BtnYes, seqExStart, msg, st)
 	}
+	w.warpByArg(p, b) // MESSAGE 段可写 WARP:楼层,x,y
 }
 
 // exchangeReply 是 NPC_ExChangeManWindowTalked：离 NPC 超过 2 格不处理；按窗口编号与按钮决定下一个 NPC_MsgDisp。
@@ -326,6 +327,9 @@ func (w *World) exMsgDisp(p, n *entity, num int, st exState) {
 			if !w.exAcceptDel(p, n, st) {
 				return
 			}
+			if evNo != -1 {
+				p.setEventNow(evNo)
+			}
 			w.exEndFlags(p, b, evNo)
 			if v, ok := data.ArgField(b, "Charm"); ok && p.char.Charm < 100 && evNo > 0 {
 				p.char.Charm = min(100, p.char.Charm+data.Atoi(v))
@@ -334,6 +338,7 @@ func (w *World) exMsgDisp(p, n *entity, num int, st exState) {
 			w.saveProgress(p)
 		}
 		w.exWarpNpc(n, b)
+		w.warpByArg(p, b) // ACCEPT 段可写 WARP:楼层,x,y（与 WarpMan 同格式）
 		return // _NEWEVENT：交换完不再发窗口
 	case exStartPage:
 		work := st.page % 100
@@ -417,18 +422,19 @@ func exCost(p *entity, s string) int {
 	return data.Atoi(s)
 }
 
-// exEndFlags：EndSetFlg 有写时先清掉这个事件的"进行中"（NPC_NowEventSetFlgCls），再把列出的编号设为做完（NPC_EventSetFlg）；
-// 接着做 CleanFlg。
+// exEndFlags：EndSetFlg 有写时先把列出的编号的"进行中"清掉（NPC_NowEventSetFlgCls，仅 evNo != -1 时），
+// 再设为做完（NPC_EventSetFlg）；接着做 CleanFlg。
 func (w *World) exEndFlags(p *entity, b string, evNo int) {
 	if s, ok := data.ArgField(b, "EndSetFlg"); ok {
-		if evNo != -1 {
-			p.clearEventNow(evNo)
-		}
 		for _, f := range strings.Split(s, ",") {
-			if n := data.Atoi(f); !p.eventDone(n) {
+			n := data.Atoi(f)
+			if evNo != -1 {
+				p.clearEventNow(n)
+			}
+			if !p.eventDone(n) {
 				w.addFMAdv(p, n) // NPC_EventSetFlg：第一次做完才给
 			}
-			p.setEventDone(data.Atoi(f))
+			p.setEventDone(n)
 		}
 	}
 	exCleanFlags(p, b)
@@ -574,9 +580,17 @@ func (w *World) exFreeIf(p *entity, name string, n, flg int) bool {
 	return false
 }
 
+// fourStonesWaivedItem：四圣石交宠不要求的道具——采石鉴定书(超特级) 2474、仙人钓竿 2432、采伐许可证 2478。
+func fourStonesWaivedItem(id int) bool {
+	return id == 2474 || id == 2432 || id == 2478
+}
+
 // exItemCheck 是 NPC_EventItemCheck：只看道具栏（不含装备）。"=" 是有一件编号相符；"!=" 是一件都没有；
 // "<" ">" 照原版要每一件都符合才继续，最后仍回不成立（等于一律不成立）。
 func (w *World) exItemCheck(p *entity, id, flg int) bool {
+	if flg == exEq && fourStonesWaivedItem(id) {
+		return true
+	}
 	for i := data.EquipSlots; i < data.ItemSlots; i++ {
 		it := p.inv[i]
 		if it == nil {
