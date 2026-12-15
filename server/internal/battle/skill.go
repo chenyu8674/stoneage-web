@@ -22,7 +22,7 @@ import (
 //   WildViolentAttack   狂暴攻击：3..10 下，每下伤害 ÷次数，对方闪避 +避
 //   DamageToHp          嗜血：伤害的一部分回到自己的 HP
 //   MpDamage            MP 攻击：削减玩家 MP 的百分比
-//   ENEMYSKILL_ReHP     敌人回复：随机回复一个 HP 不到 2/3 的同伴 100..最大 HP；没人要回复时改为攻击
+//   ENEMYSKILL_ReHP     敌人回复：随机回复一个 HP 不到 2/3 的同伴 100..最大 HP（可奶满）；没人要回复时改为普通攻击
 //   ENEMYSKILL_ReLife   敌人复活：随机复活一个倒下的同伴为一半 HP；没有时改为攻击
 // 其余技能（攻击魔法、沉默、魔障、偷窃、落马等）还没实现，按普通攻击处理。
 
@@ -160,8 +160,13 @@ var attackGroup = map[string]bool{"PETSKILL_ChargeAttack": true, "PETSKILL_Power
 // skillAttack 执行攻击类的指令（普通攻击或攻击类技能）。
 func (b *Battle) skillAttack(f *Fighter, c Command, ev *[]Event) {
 	s := c.Skill
+	if s != nil && s.Func == "PETSKILL_None" {
+		// 待机不应走进攻击序列（否则会显示「待机」却打人并触发反击）
+		*ev = append(*ev, Event{Actor: f.Slot, Kind: None, Target: -1, HP: f.HP, Status: f.Status(), Guardian: -1, Skill: s.Name})
+		return
+	}
 	if s == nil {
-		o := attackOpts{hits: b.playerHits(f)}
+		o := attackOpts{name: "\u653b\u51fb", hits: b.playerHits(f)} // 攻击
 		switch f.Weapon {
 		case data.ItemFist:
 			if o.hits > 1 {
@@ -308,7 +313,8 @@ func (b *Battle) playerHits(f *Fighter) int {
 	return 1
 }
 
-// support 是敌人的回复与复活（BATTLE_E_ENEMYREHP / BATTLE_E_ENEMYREFILE），没有对象时改为普通攻击。
+// support 是敌人的回复与复活（BATTLE_E_ENEMYREHP / BATTLE_E_ENEMYREFILE）。
+// 回复只挑 HP < 2/3 的同伴（可奶到满血）；没人要回复 / 没人可救时改为普通攻击。
 func (b *Battle) support(f *Fighter, c Command, ev *[]Event) {
 	side := f.Side() * SideOffset
 	var cand []int
@@ -317,12 +323,14 @@ func (b *Battle) support(f *Fighter, c Command, ev *[]Event) {
 		if x == nil || x.Escaped {
 			continue
 		}
-		if c.Kind == Heal && x.HP > 0 && x.HP < x.MaxHP*2/3 || c.Kind == Revive && x.HP <= 0 {
+		if c.Kind == Heal && x.HP > 0 && x.HP*3 < x.MaxHP*2 || c.Kind == Revive && x.HP <= 0 {
 			cand = append(cand, i)
 		}
 	}
 	if len(cand) == 0 {
-		b.attackSeq(f, c.Target, attackOpts{}, ev)
+		// 没人可奶 / 可救：改成普通攻击；com 也要改成 Attack，否则反击链判断会错
+		f.com = Attack
+		b.attackSeq(f, c.Target, attackOpts{name: "\u653b\u51fb"}, ev)
 		return
 	}
 	t := b.F[cand[b.randi(0, len(cand)-1)]]
@@ -331,10 +339,12 @@ func (b *Battle) support(f *Fighter, c Command, ev *[]Event) {
 		e.Skill = c.Skill.Name
 	}
 	if c.Kind == Heal {
-		e.Damage, e.PetDamage = t.heal(b.randi(100, t.MaxHP)) // 骑着时连骑宠一起回复
+		e.Damage, e.PetDamage = t.heal(b.randi(100, t.MaxHP)) // 骑着时连骑宠一起回复；可奶满
 	} else {
+		// 复活：一半 HP，清异常；击飞标记也清掉，否则 Alive 虽成立但客户端可能已 gone
 		t.HP = max(1, t.MaxHP/2)
 		t.status = [stCount]int{}
+		t.Flown, t.KilledBy, t.KilledRide = false, -1, false
 		e.Damage = t.HP
 	}
 	e.HP, e.Status = t.HP, t.Status()

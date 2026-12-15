@@ -42,6 +42,8 @@ export interface Pic { canvas: HTMLCanvasElement; x: number; y: number; }
 
 export class Mouse {
   x = -1; y = -1; down = false; clicked = false; rightClicked = false;
+  clickWithCtrl = false; // 左键按下时是否按着 Ctrl
+  rightWithCtrl = false; // 右键按下时是否按着 Ctrl（道具 / 宠物免确认丢弃）
   downAt = 0; // 左键按下的时刻（原版 mouseLeftPushTime 用）
   attach(canvas: HTMLCanvasElement) {
     const pos = (e: MouseEvent) => {
@@ -52,8 +54,10 @@ export class Mouse {
     canvas.addEventListener("mousemove", pos);
     canvas.addEventListener("mousedown", (e) => {
       pos(e);
-      if (e.button === 0) { this.down = true; this.clicked = true; this.downAt = performance.now(); }
-      if (e.button === 2) this.rightClicked = true;
+      if (e.button === 0) {
+        this.down = true; this.clicked = true; this.clickWithCtrl = e.ctrlKey; this.downAt = performance.now();
+      }
+      if (e.button === 2) { this.rightClicked = true; this.rightWithCtrl = e.ctrlKey; }
     });
     addEventListener("mouseup", () => { this.down = false; });
     canvas.addEventListener("mouseleave", () => { this.x = this.y = -1; });
@@ -108,7 +112,9 @@ export class Ui {
     this.bottomLineY = 580;
     if (this.debug) for (const h of this.hits) if (h.id !== "modal-block") this.box(h.x1, h.y1, h.x2, h.y2, "#ff00ff", false);
     this.mouse.clicked = false;
+    this.mouse.clickWithCtrl = false;
     this.mouse.rightClicked = false;
+    this.mouse.rightWithCtrl = false;
   }
 
   hovered(id: string) { return this.hot === id; }
@@ -125,7 +131,7 @@ export class Ui {
    * rawIndex 为 true 时 num 直接是图像索引（动画帧）。给了 id 就参与命中，返回是否悬停。
    * 悬停时照原版 HitMouseCursor（hitFlag 2）在图外围 2 像素画闪烁的框；highlight 为 false 相当于 hitFlag 1。
    */
-  image(num: number, x: number, y: number, id?: string, rawIndex = false, highlight = true, scale = 1): boolean {
+  image(num: number, x: number, y: number, id?: string, rawIndex = false, highlight = true, scale = 1, alpha = 1): boolean {
     const idx = rawIndex || num >= 1000000 ? num : this.assets.tile(num);
     if (idx === undefined) return false;
     const e = this.assets.image(idx);
@@ -133,7 +139,7 @@ export class Ui {
     const tex = this.assets.page(e.set, e.page);
     const dw = Math.round(e.w * scale), dh = Math.round(e.h * scale);
     const qx = Math.round(x + e.ox * scale), qy = Math.round(y + e.oy * scale);
-    if (tex) this.quads.push({ tex, x: qx, y: qy, u: e.x, v: e.y, w: e.w, h: e.h, dw, dh });
+    if (tex) this.quads.push({ tex, x: qx, y: qy, u: e.x, v: e.y, w: e.w, h: e.h, dw, dh, a: alpha });
     if (id) {
       this.hits.push({ id, x1: qx, y1: qy, x2: qx + dw, y2: qy + dh });
       if (highlight) this.interactive.add(id);
@@ -338,15 +344,43 @@ export class InputBox {
   remove() { this.el.remove(); InputBox.live.delete(this); }
 }
 
-/** 按原版的字节数（中文 2 字节）切行（宠物技能说明每行 24 字节、咒术说明 22 字节） */
+/** 按原版的字节数（中文 2 字节）切行（宠物技能说明每行 24 字节、咒术说明 22 字节）。
+ *  资料里常用全角空格垫齐多段说明；先收成可断点，尽量在空白处换行，避免「反击跟 / 回避率」这类切断。 */
 export function wrapBytes(text: string, max: number): string[] {
-  const out: string[] = [];
-  let line = "", n = 0;
-  for (const ch of text) {
-    const w = ch.charCodeAt(0) < 0x80 ? 1 : 2;
-    if (n + w > max) { out.push(line); line = ""; n = 0; }
-    line += ch; n += w;
+  const s = text.replace(/[\u3000\s]+/g, " ").trim()
+  if (!s) return []
+  const out: string[] = []
+  let line = "", n = 0
+  const byteLen = (t: string) => {
+    let m = 0
+    for (const ch of t) m += ch.charCodeAt(0) < 0x80 ? 1 : 2
+    return m
   }
-  if (line) out.push(line);
-  return out;
+  const flush = () => { if (line) out.push(line); line = ""; n = 0 }
+  const hard = (t: string) => {
+    for (const ch of t) {
+      const w = ch.charCodeAt(0) < 0x80 ? 1 : 2
+      if (n + w > max) flush()
+      line += ch
+      n += w
+    }
+  }
+  for (const word of s.split(" ")) {
+    const ww = byteLen(word)
+    if (n === 0) {
+      if (ww <= max) { line = word; n = ww }
+      else hard(word)
+      continue
+    }
+    if (n + 1 + ww <= max) {
+      line += " " + word
+      n += 1 + ww
+    } else {
+      flush()
+      if (ww <= max) { line = word; n = ww }
+      else hard(word)
+    }
+  }
+  if (line) out.push(line)
+  return out
 }

@@ -1,6 +1,6 @@
 NomalMainMsg:有客人呀…！还真是稀奇呀！,你竟然来到这么虐的边挂…。,是从萨伊那斯还是加鲁卡过来的呀？
 
-#确认任务挡束
+#确认任务结束
 EventNo:-1
 TYPE:MESSAGE
 EVENT:ENDEV=4&ENDEV=29&ENDEV=30&NOWEV=54

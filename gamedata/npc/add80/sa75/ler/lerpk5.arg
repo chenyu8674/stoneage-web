@@ -3,12 +3,15 @@ NEWNPCENEMY
 ####雷尔战斗人####
 entype:2
 askbattlemsg1:你已经没有利用价值了，还来找我干嘛！难道你想讨回四大精灵的力量吗？！哈哈哈～有本事我在这里等着你！
+againcond:ENDEV=175&ENDEV=176
+againmsg1:哈哈哈～又来了？难道你还想再次挑战魔界的力量吗？有本事的话，我就再陪你玩一玩！
 startmsg:来吧！用你最强的力量来打败我吧！
 dieact:1
 warpfl:0
 warpx:0
 warpy:0
-enemyno:2535,1982,1982,1982,1982,1921,2511,2511,2511,2511
+enemyno:2535,6005,6005,6010,6010,1924,1895,1896,1894,1897
+enemylv:150,140,140,200,200,120,120,120,120,120
 deniedmsg:用你最强的力量来打败我吧！
 alreadymsg:用你最强的力量来打败我吧！
 onebattle:0
@@ -18,4 +21,10 @@ NEWEVENT1:
 FREE:LV>90&ENDEV=4&ENDEV=81&ENDEV=174&ENDEV=116&ENDEV=111&ENDEV=115&ENDEV=175&NOWEV=176
 WARP:8520,30,25
 endmsg:这怎么可能！
+OVER
+
+NEWEVENT2:
+FREE:LV>90&ENDEV=4&ENDEV=81&ENDEV=175&ENDEV=176
+WARP:8520,30,25
+endmsg:哼……算你厉害！有本事就再来挑战吧！
 OVER

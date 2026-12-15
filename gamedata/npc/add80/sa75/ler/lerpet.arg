@@ -1,0 +1,27 @@
+######究极雷尔（8520 赠宠，旗标 300 限领一次）########
+
+NomalMainMsg:我是究极雷尔。击败我的人，才有资格得到我的分身。
+
+###未领取：给 1 级 20098（只一段对话）###
+EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>0&ENDEV!=300
+NomalWindowMsg:请接收我的化身之力吧。
+PetFullMsg:你的宠物栏满了，空出一个位子再来找我。
+GetPet:20098
+EndSetFlg:300
+EventEnd
+
+###已领取###
+EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>0&ENDEV=300
+NomalWindowMsg:哼……算你厉害，我认输了。
+EventEnd
+
+#### 兜底 ####
+EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>0
+NomalWindowMsg:我是究极雷尔。
+EventEnd

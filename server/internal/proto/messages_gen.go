@@ -87,6 +87,7 @@ type BattleFighter struct {
 	RideMaxHp  int    `json:"rideMaxHp,omitempty"`
 	FallSprite int    `json:"fallSprite,omitempty"`
 	Attrs      []int  `json:"attrs,omitempty"`
+	RideAttrs  []int  `json:"rideAttrs,omitempty"`
 }
 
 type InvItem struct {
@@ -131,6 +132,7 @@ type BattleEvent struct {
 	Status    int    `json:"status,omitempty"`
 	Guardian  int    `json:"guardian,omitempty"`
 	Combo     bool   `json:"combo,omitempty"`
+	Joint     bool   `json:"joint,omitempty"`
 	ActorHp   int    `json:"actorHp,omitempty"`
 	MpDamage  int    `json:"mpDamage,omitempty"`
 	Guarded   bool   `json:"guarded,omitempty"`
@@ -354,6 +356,7 @@ func (*BattleHelp) MsgType() string { return "BattleHelp" }
 type StayEncounter struct {
 	On    bool `json:"on,omitempty"`
 	Ready bool `json:"ready,omitempty"`
+	Quick bool `json:"quick,omitempty"`
 }
 
 func (*StayEncounter) MsgType() string { return "StayEncounter" }

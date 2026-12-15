@@ -1,6 +1,6 @@
 NomalMainMsg:我是吉鲁采石场的管理人因为很危险请不要乱碰石头。,因为很危险请多多小心。
 
-#确认任务挡束，玩家有钥匙
+#确认任务结束，玩家有钥匙
 EventNo:-1
 TYPE:ACCEPT
 EVENT:ENDEV=4&ENDEV=29&ENDEV=30&ITEM!=2391&ITEM!=2392
@@ -11,7 +11,7 @@ EventEnd
 EventNo:-1
 TYPE:ACCEPT
 EVENT:ENDEV=4&ENDEV=29&ENDEV=30&ITEM=2391&ITEM=2394
-AcceptMsg:谢谢你以前帮我们解决与精灵之间的问题，我们已经很久没有在这里采撷矿石了，所以你需要协议书我就写一份给你吧！
+AcceptMsg:谢谢你以前帮我们解决与精灵之间的问题，我们已经很久没有在这里采掘矿石了，所以你需要协议书我就写一份给你吧！
 ThanksMsg:那这协议书交给你了！
 ItemFullMsg:真是抱歉，你身上的道具太多了。
 DelItem:2391*1
@@ -28,11 +28,11 @@ EventEnd
 EventNo:-1
 TYPE:ACCEPT
 EVENT:ENDEV=4&ENDEV=29&ENDEV=30&ITEM=2391&ITEM!=2394
-AcceptMsg:谢谢你以前帮我们解决与精灵之间的问题，我们已经很久没有在这里采撷矿石了。
+AcceptMsg:谢谢你以前帮我们解决与精灵之间的问题，我们已经很久没有在这里采掘矿石了。
 ThanksMsg:你想要协议书我可以给你，不过我蛮担心激进的帖尼姆团长的看法，你先去问问他的看法好了！
 EventEnd
 
-#确认任务挡束
+#确认任务结束
 EventNo:-1
 TYPE:ACCEPT
 EVENT:ENDEV=4&ENDEV=29&ENDEV=30&ITEM!=2392&ITEM!=2391
@@ -54,7 +54,7 @@ EventNo:-1
 TYPE:ACCEPT
 EVENT:ENDEV=4&NOWEV=30,ENDEV=4&ENDEV=30,ENDEV=4&NOWEV=29&NOWEV=30
 AcceptMsg:不会吧！你将那把钥匙搞丢了？
-ThanksMsg:哎呀！我真是开始担心了。\n我就看你没那么精明……没办法，再给你一把想钥吧！
+ThanksMsg:哎呀！我真是开始担心了。\n我就看你没那么精明……没办法，再给你一把钥匙吧！
 ItemFullMsg:真是很抱歉，你的道具已经太多了，我无法将钥匙给你。
 GetItem:2549
 EventEnd

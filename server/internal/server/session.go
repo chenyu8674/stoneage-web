@@ -514,7 +514,7 @@ func (s *session) handleWorld(m proto.Message) {
 		w.QuestWarp(id, m.Hint)
 	case *proto.StayEncounter:
 		if m.Ready {
-			w.StayEncounterReady(id)
+			w.StayEncounterReady(id, m.Quick)
 		} else {
 			w.SetStayEncounter(id, m.On)
 		}

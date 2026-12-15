@@ -106,6 +106,5 @@ EventEnd
 EventNo:-1
 TYPE:MESSAGE
 EVENT:ITEM=2594,ITEM=2595,ITEM=2596
-NomalWindowMsg:装备“调教手环”的话\n应该就可以遇到材料恐龙\n你要巧妙的把恐龙抓来哦！\n当然头数不一样，换钱比率也不一样。\n\要是材料恐龙带不走的话\n在这里换成证明书会比较轻松哦。
+NomalWindowMsg:装备“调教手环”的话\n应该就可以遇到材料恐龙\n你要巧妙的把恐龙抓来哦！\n当然头数不一样，换钱比率也不一样。\n\n要是材料恐龙带不走的话\n在这里换成证明书会比较轻松哦。
 EventEnd
-

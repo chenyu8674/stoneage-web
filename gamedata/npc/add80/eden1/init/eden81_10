@@ -9,7 +9,6 @@ StoneFullMsg:你身上已经有很多石币了...
 ItenmFullMsg:你的东西也太多了吧？
 DelItem:19699*1,19698*1,
 ItemFullMsg:你的东西也太多了吧？
-GetItem:20228
 EndSetFlg:81
 EventEnd
 

@@ -109,7 +109,7 @@ func TestFourStonesHint(t *testing.T) {
 			if !strings.HasPrefix(parts[i], want) {
 				t.Fatalf("第 %d 项应为 %s，实际 %s", i+1, want, parts[i])
 			}
-			fl, _, _, _, _, ok := w.questWarpDest(parts[i])
+			fl, _, _, _, _, ok := w.questWarpDest(nil, parts[i])
 			if !ok || fl == 0 {
 				t.Fatalf("传送点 %s 无法解析目标", parts[i])
 			}

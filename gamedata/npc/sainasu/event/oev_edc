@@ -11,7 +11,7 @@ NomalMainMsg:你要不要也参加环岛活动啊？可以在萨姆吉尔报名哦。
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0&ITEM=2587&ENDEV=17
-NomalWindowMsg:\n辛苦你了！\n你已经把SOT所有的检查点\都通过一圈了！\n我们要把这个奖品···送给你！\n期待你下次再来参加。 \n辛苦你了。
+NomalWindowMsg:\n辛苦你了！\n你已经把SOT所有的检查点\n都通过一圈了！\n我们要把这个奖品···送给你！\n期待你下次再来参加。 \n辛苦你了。
 ItemFullMsg:\n\n你身上东西太多了\n能不能请你把东西弄少一点在过来一趟？。
 PetFullMsg:\n\n你的宠物数满了，没把法带宠物。\n能不能请你把宠物弄少一点再过来一下啊？
 DelItem:2587
@@ -61,7 +61,6 @@ TYPE:MESSAGE
 EVENT:LV>0
 NomalWindowMsg:萨伊那斯环岛活动简称为SOT\n这是环绕整个萨依那斯岛\n的环岛活动哦。\n你要不要也来参加啊？ \n我是SOT的检查员。\n报名的地方在萨尔吉姆。
 EventEnd
-
 
 
 

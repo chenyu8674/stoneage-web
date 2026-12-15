@@ -291,7 +291,7 @@ func lerSetup(t *testing.T, name string, level int, done []int) *lerRig {
 			t.Errorf("没有道具 %d", it)
 		}
 	}
-	for _, en := range []int{1372, 2505, 2511, 2515, 2535, 1982, 1921} {
+	for _, en := range []int{1372, 2505, 2511, 2515, 2535, 2534, 2510, 1982, 1921, 1924, 1894, 1895, 1896, 1897, 6005, 6010} {
 		if g.Battle.Enemies[en] == nil {
 			t.Errorf("没有敌人 %d", en)
 		}
@@ -615,6 +615,6 @@ func TestQuestLer(t *testing.T) {
 	if !got {
 		t.Fatal("魔界之门应给宠物 2515")
 	}
-	// 之后 7000 (137,97) → 8520
-	r.step(7000, 137, 97, 8520)
+	// 之后 7000 (137,97) → 8519（再次挑战）
+	r.step(7000, 137, 97, 8519)
 }

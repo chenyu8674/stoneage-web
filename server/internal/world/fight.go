@@ -154,6 +154,19 @@ func (w *World) startBattleWith(e *entity, enemies []*battle.Fighter, npc *entit
 			w.sysMsg(m, text, colorRed)
 		}
 	}
+	// 雷尔终战半血变身：按敌人编号换下一形态
+	bd := w.game.Battle
+	b.MakeEnemy = func(enemyID, level, slot int) *battle.Fighter {
+		en := bd.Enemies[enemyID]
+		if en == nil {
+			return nil
+		}
+		tp := bd.Temps[en.TempNo]
+		if tp == nil {
+			return nil
+		}
+		return battle.NewEnemy(battle.EnemySpec{Enemy: en, Temp: tp, Level: level}, slot, bd.Skills, w.rnd)
+	}
 	surprise := 0 // 1 偷袭成功（敌人第一回合不动），2 被偷袭（自己第一回合不动）
 	if onEnd == nil {
 		surprise = b.Surprise(e.char.Luck)
@@ -208,6 +221,7 @@ func (w *World) fighterInfo(room *battleRoom, f *battle.Fighter) proto.BattleFig
 	if r := f.Ride; r != nil {
 		// 落马后换回拿武器的形象（BATTLE_changeRideImage）
 		bf.RideName, bf.RideLevel, bf.RideHp, bf.RideMaxHp = r.Name, r.Level, r.HP, r.MaxHP
+		bf.RideAttrs = r.Attr[:]
 		if o := room.member(f.Slot); o != nil {
 			bf.FallSprite = w.weaponSprite(o)
 		}
@@ -481,7 +495,7 @@ func (w *World) resolveTurn(room *battleRoom) {
 	for _, x := range ev {
 		msg.Events = append(msg.Events, proto.BattleEvent{Actor: x.Actor, Kind: string(x.Kind), Target: x.Target,
 			Result: string(x.Result), Damage: x.Damage, HP: x.HP, Dead: x.Dead, OK: x.OK, Skill: x.Skill,
-			Status: x.Status, Guardian: x.Guardian, Combo: x.Combo, ActorHp: x.ActorHP, MpDamage: x.MPDamage, Guarded: x.Guarded,
+			Status: x.Status, Guardian: x.Guardian, Combo: x.Combo, Joint: x.Joint, ActorHp: x.ActorHP, MpDamage: x.MPDamage, Guarded: x.Guarded,
 			PetDamage: x.PetDamage, RideHp: x.RideHP, Fall: x.Fall, Effect: x.Effect, ActorMp: x.ActorMP, Shoot: x.Shoot, Fly: x.Fly,
 			Name: x.Name, Sprite: x.Sprite, Level: x.Level, MaxHp: x.MaxHP, Att: x.Att,
 			Barrier: x.Barrier, Absorb: x.Absorb, Reflect: x.Reflect, Vanish: x.Vanish})

@@ -84,7 +84,7 @@ EventEnd
 EventNo:-1 
 TYPE:MESSAGE 
 EVENT:ITEM=19697 
-NomalWindowMsg:\n捕捉证明书已经说明啰，\n想要奖赏，就赶快带飞龙来吧！\另外证明书可不要丢啰！ 
+NomalWindowMsg:\n捕捉证明书已经说明啰，\n想要奖赏，就赶快带飞龙来吧！\n另外证明书可不要丢啰！ 
 EventEnd 
  
 EventNo:-1 

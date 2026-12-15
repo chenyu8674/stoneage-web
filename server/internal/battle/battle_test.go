@@ -231,11 +231,13 @@ func TestUltimate(t *testing.T) {
 	if e.Fly != 1 || !d.Flown || d.HP != 0 {
 		t.Fatalf("累计伤害已达阈值且被打倒时应击飞（1）：%+v flown=%v hp=%d ultimate=%d", e, d.Flown, d.HP, d.ultimate)
 	}
-	ler := player(0)
-	ler.Sprite, ler.HP, ler.MaxHP = 101813, 500, 500
-	a.Atk = 100000
-	if e, _ := b.attackOnce(a, ler, attackOpts{}, false); e.Fly != 0 || ler.Flown {
-		t.Fatalf("雷尔不该被击飞：%+v", e)
+	for _, spr := range []int{101813, 101814, 101815} {
+		ler := player(0)
+		ler.Sprite, ler.HP, ler.MaxHP = spr, 500, 500
+		a.Atk = 100000
+		if e, _ := b.attackOnce(a, ler, attackOpts{}, false); e.Fly != 0 || ler.Flown {
+			t.Fatalf("雷尔形象 %d 不该被击飞：%+v", spr, e)
+		}
 	}
 }
 

@@ -37,7 +37,7 @@ EVENT:LV>79&ENDEV!=177&ENDEV=178&ITEM=19292&ITEM=3900&ITEM=19305&ITEM=19306&ITEM
 AcceptMsg:\n\n你集满了四种水晶并带回来了绿珀石，我将实现我的承诺为你凝聚玛蕾菲雅的灵体，在仪式完成之后，你若发现到玛蕾菲雅能力没有完全恢复，再来找我吧。
 ThanksMsg1:\n............\n\n.....................\n..........................。
 ThanksMsg2:\n\n我已成功的替你凝聚了灵体，请你带着玛蕾菲雅离开吧，我要继续守护着水晶。
-PetFullMsg:\n\n\你身上的宠物已满！请处理一下吧。
+PetFullMsg:\n\n\n你身上的宠物已满！请处理一下吧。
 DelItem:19305,19306,19307,19308,19292,3900,19304
 CleanFlg:178
 EndSetFlg:180
@@ -51,4 +51,3 @@ TYPE:MESSAGE
 EVENT:LV>79&ENDEV=178&ITEM=19292&ITEM=3900
 NomalWindowMsg:\n\n\n想要凝聚玛蕾菲雅的灵体还需要集满绿、蓝、红、黄四种颜色水晶。
 EventEnd
-

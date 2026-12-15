@@ -12,6 +12,7 @@ import { FONT_PAL, Menus, saveSettings, settings } from "./menus.ts";
 import { ACTION_KEYS } from "./actions.ts";
 import { ETC, FieldPanel } from "./fieldpanel.ts";
 import { BattleScreen } from "./battle.ts";
+import { SHOUT_COLOR } from "./battlelog.ts";
 import { Shop } from "./shop.ts";
 import { PetSkillShop, drawPetSelect } from "./petshop.ts";
 import { loadAi } from "./ai.ts";
@@ -97,12 +98,30 @@ const shop = new Shop({
   freeSlots: () => BAG_SLOTS - inventory.items.filter((it) => it.slot >= EQUIP_SLOTS).length,
 });
 
-function wrap(text: string, max = 36): string[] {
+function wrap(text: string, max = 36, size = FONT_SIZE): string[] {
   const out: string[] = [];
+  // max 是「约等宽字符数」；对话栏用像素宽时传 maxPx（见 wrapChat）
+  const limit = max * 7 * size / FONT_SIZE;
   for (const para of text.split(/\n/)) {
     let line = "";
     for (const ch of para) {
-      if (measure(line + ch) > max * 7) { out.push(line); line = ""; }
+      if (measure(line + ch, size) > limit) { out.push(line); line = ""; }
+      line += ch;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** 左下角对话 / 战斗记录：按 12px 实绘与栏宽折行（右缘留给 ▲▼ 钮） */
+function wrapChat(text: string): string[] {
+  const out: string[] = [];
+  const size = 12;
+  const limit = VIEW_W - 40; // 左 8 + 右滚动钮约 32
+  for (const para of text.split(/\n/)) {
+    let line = "";
+    for (const ch of para) {
+      if (measure(line + ch, size) > limit) { out.push(line); line = ""; }
       line += ch;
     }
     out.push(line);
@@ -453,7 +472,9 @@ const app: App = {
           const foes = (m.fighters ?? []).filter((f) => f.slot >= 10).sort((a, b) => a.slot - b.slot)
           if (foes.length) {
               const hasLv1 = foes.some((f) => f.level === 1)
-              chat("遭遇：" + foes.map((f) => `[${f.name}：Lv${f.level}]`).join(" "), hasLv1 ? FONT.PURPLE : FONT.YELLOW)
+              const line = "遭遇：" + foes.map((f) => `[${f.name}：Lv${f.level}]`).join(" ")
+              battleChat(line, hasLv1 ? FONT.PURPLE : FONT.YELLOW)
+              chatTab = "battle"
           }
       }
       const back = screen;
@@ -476,7 +497,8 @@ const app: App = {
         sendPet: (skill, target) => app.net?.send({ t: "BattlePetCommand", skill, target }),
         pets: () => pets,
         inventory: () => inventory,
-        chat,
+        chat: battleChat,
+        fieldChat: chat,
         auto: () => settings.autoBattle || quick,
         quick: () => quick,
         aiSettings: () => loadAi(selfStatus?.name ?? ""),
@@ -485,7 +507,7 @@ const app: App = {
         place: () => [field?.floor ?? -1, field?.self?.x ?? 0, field?.self?.y ?? 0],
         finish: (end) => {
           battle = null;
-          app.net?.send({ t: "StayEncounter", ready: true });
+          app.net?.send({ t: "StayEncounter", ready: true, quick });
           // 战斗结束淡出，回到地图后原来的地图音乐从头播（之后照地图记号）
           if (!quick) audio.fadeOutBgm(() => audio.playBgm(fieldBgm));
           if (end && (end.levelUp > 0 || end.pets?.some((p) => p.levelUp > 0))) audio.se(211); // 升级（结果窗口）
@@ -527,9 +549,17 @@ const app: App = {
       }, m);
       const b = battle;
       // 戰鬥畫面物件註冊 leave 鉤子，保證在任何情境下切換離開戰鬥畫面皆會重置戰鬥狀態。
+      // back 仍是 FieldScreen：战斗中复用其聊天栏 / 输入栏。
       if (!quick) app.go({
-        frame: (now) => { if (field) updatePalette(now, field.palette); b.frame(now); },
-        leave: () => { if (battle === b) battle = null; },
+        frame: (now) => {
+          if (field) updatePalette(now, field.palette);
+          b.frame(now);
+          if (back instanceof FieldScreen) back.battleHud();
+        },
+        leave: () => {
+          if (battle === b) battle = null;
+          if (back instanceof FieldScreen) back.leave();
+        },
       });
     });
     c.on("BattleTurn", (m) => battle?.onTurn(m));
@@ -537,22 +567,24 @@ const app: App = {
         const pvp = battle?.pvp ?? false
         battle?.onEnd(m)
         if (m.result === "win") {
+            // 有非「可吃/解异常肉」的掉落时整行紫色（与遭遇 1 级宠同色）；只有普通肉则仍黄色
+            const dropColor = (m.items?.length && !dropsAreCommonMeat(m.items)) ? FONT.PURPLE : FONT.YELLOW
             if (!pvp && settings.showExp) {
                 let s = `战斗胜利，得到经验：[自己：${m.exp}${m.levelUp > 0 ? " LvUp!" : ""}] `
                 for (const p of m.pets ?? []) s += `[${p.name}：${p.exp}${p.levelUp > 0 ? " LvUp!" : ""}] `
                 if (m.items?.length) s += `得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`
-                chat(s.trim(), FONT.YELLOW)
+                battleChat(s.trim(), dropColor)
             } else if (!pvp && m.items?.length) {
-                // 经验显示关掉时仍要写掉落道具
-                chat(`战斗胜利，得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`, FONT.YELLOW)
+                battleChat(`战斗胜利，得到物品：[${m.items.map((n) => ` ${n} `).join("")}]`, dropColor)
             } else {
-                chat("战斗胜利", FONT.YELLOW)
+                battleChat("战斗胜利", FONT.YELLOW)
             }
         } else if (m.result === "lose") {
-            chat("战斗失败", FONT.RED)
+            battleChat("战斗失败", FONT.RED)
         } else if (m.result === "escape") {
-            chat("逃离战斗", FONT.AQUA)
+            battleChat("逃离战斗", FONT.AQUA)
         }
+        chatTab = "battle"
     })
     // 村民：说一句话（原版 CHAR_talkToCli，显示在聊天栏并冒头顶气泡）；告示牌：弹窗显示全文
     c.on("NpcWindow", (m) => {
@@ -575,6 +607,15 @@ const app: App = {
         return;
       }
       if (m.window) { app.message(m.text); return; }
+      // 开战 startmsg 等：战斗中写进战斗记录 + 头顶气泡；否则走地图对话气泡
+      if (battle) {
+        const msg = m.name ? `${m.name}：${m.text}` : m.text
+        battleChat(msg, SHOUT_COLOR)
+        chat(msg, SHOUT_COLOR)
+        chatTab = "battle"
+        battle.showShout(m.name, m.text)
+        return
+      }
       chat(`${m.name}：${m.text}`, FONT.AQUA);
       const a = field?.actors.get(m.id);
       if (a) { a.speech = m.text; a.speechUntil = performance.now() + 6000; }
@@ -602,6 +643,9 @@ const app: App = {
     battle = null;
     gmItems = [];
     chatLog.length = 0;
+    battleLog.length = 0;
+    battleScroll = 0;
+    chatTab = "chat";
     audio.fadeOutBgm(); // 选好人物：选人物的音乐淡出（PROC_CHAR_LOGIN_START）
     app.net.send({ t: "CharEnter", id });
   },
@@ -663,10 +707,46 @@ function saveChatFile() {
 
 const chatLog: { text: string; color: string }[] = [];
 let chatScroll = 0;            // 聊天栏往前翻了几行（新讯息来时回到最新，chat.cpp NowChatLine）
+const battleLog: { text: string; color: string }[] = [];
+let battleScroll = 0;
+type ChatTab = "chat" | "battle"
+let chatTab: ChatTab = "chat"
 const chatHistory: string[] = []; // 输入历史（MAX_CHAT_HISTORY 64）
 const chatSaved: string[] = [];   // 对话储存开着时记下的讯息（netproc.cpp SaveChatData：[时:分:秒]内容），关掉时存成文件
+
+function activeLog() { return chatTab === "battle" ? battleLog : chatLog }
+function activeScroll() { return chatTab === "battle" ? battleScroll : chatScroll }
+function setActiveScroll(n: number) { if (chatTab === "battle") battleScroll = n; else chatScroll = n }
+
+/** 战斗记录页（遇敌、回合事件、胜负经验掉落等） */
+function battleChat(text: string, color: string = FONT.WHITE) {
+  for (const line of wrapChat(text)) battleLog.push({ text: line, color })
+  while (battleLog.length > 500) battleLog.shift()
+  battleScroll = 0
+}
+
+// 火神祭任务肉：不当普通可吃/解异常肉
+const QUEST_MEAT_IDS = new Set([20201, 20202, 20203, 20204])
+
+/** 掉落是否全是可吃（回耐久）或解除异常状态的肉；是则聊天栏保持黄色 */
+function dropsAreCommonMeat(names: string[]): boolean {
+  if (!names.length) return true
+  return names.every((name) => {
+    const it = [...inventory.items].reverse().find((x) => x.name === name && x.slot >= 9)
+    if (it) {
+      if (QUEST_MEAT_IDS.has(it.id)) return false
+      if (it.image < 24000 || it.image > 24044 || !it.name.includes("肉")) return false
+      return it.memo.includes("耐久力") || it.memo.includes("状态回复")
+    }
+    // 道具栏尚未对上时：按名字兜底（治疗*肉 / 常见回血肉名）
+    if (!name.includes("肉")) return false
+    if (/火山.*(瑞德宝|拉斯基|耶普鲁|贝洛波波)/.test(name)) return false
+    return name.startsWith("治疗") || /^(小块肉|普通的肉|带骨的肉|大片的肉|大块肉)/.test(name) || /的肉$/.test(name)
+  })
+}
+
 function chat(text: string, color: string = FONT.WHITE) {
-  for (const line of wrap(text, 140)) chatLog.push({ text: line, color }); // 聊天栏宽约到右缘按钮前，长句折行
+  for (const line of wrapChat(text)) chatLog.push({ text: line, color }); // 按 12px 实绘宽度折到右缘按钮前
   while (chatLog.length > 200) chatLog.shift(); // MAX_CHAT_LINE
   chatScroll = 0;
   if (etcFlag & ETC.SAVE) { const d = new Date(), p = (n: number) => String(n).padStart(2, "0"); chatSaved.push(`[${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}]${text}`); }
@@ -756,6 +836,7 @@ class FieldScreen implements Screen {
     petRide: (slot) => app.net?.send({ t: "PetRide", slot }),
     // _DROPPETWND：丢出前先问（原版 CG_DROPWND 上的"确定要丢出你的宠物吗？"），骑着的、绑定的由服务端拒绝；丢出的宠物放在地上
     petDrop: (slot) => app.confirm("确定要丢出你的宠物吗？", (yes) => { if (yes) app.net?.send({ t: "PetDrop", slot }); }),
+    petDropNow: (slot) => app.net?.send({ t: "PetDrop", slot }),
     canvas,
     logout: () => {
       app.net?.send({ t: "Logout" });
@@ -807,6 +888,56 @@ class FieldScreen implements Screen {
   }
 
   leave() { this.input?.remove(); this.input = null; this.menus.leave(); }
+
+  /** 战斗画面复用：聊天栏 / 输入栏 / 回车开聊（木纹底板由 BattleScreen 自己画） */
+  battleHud() {
+    if (keyPressed.has("Enter") && !modal && !this.input) this.openChatInput();
+    if (keyPressed.has("Ctrl+r") && !modal && !this.input && lastTell) this.openChatInput(`/tell ${lastTell} `);
+    if (keyPressed.has("Escape") && this.input) { this.input.remove(); this.input = null; }
+    if (keyPressed.has("Escape") && this.chatWnd) this.chatWnd = false;
+    this.drawChatBar();
+    if (this.input) {
+      ui.box(4, 550, VIEW_W - 4, 574, "rgba(0,0,0,0.55)", true);
+      const inFamily = (familyStatus?.index ?? 0) > 0;
+      if (ui.textButton(8, 554, { near: "[附近]", party: "[队伍]", family: "[家族]", world: "[世界]", allserv: "[星球]" }[this.channel], FONT.YELLOW, "chan")) this.cycleChannel();
+      if (this.channel === "party" && !partyActive() || this.channel === "family" && !inFamily) this.channel = "near";
+    }
+    ui.bottomLineY = 558;
+    if (this.chatWnd) this.chatWindow();
+  }
+
+  private chatHover = false
+  /** 左下角对话栏：对话 / 战斗记录双页；鼠标悬停或输入时才显示 Tab（参考魔兽世界） */
+  private drawChatBar() {
+    const log = activeLog()
+    const scroll = activeScroll()
+    const n = settings.chatLines
+    const shown = n > 0 && !this.chatWnd ? log.slice(Math.max(0, log.length - scroll - n), log.length - scroll) : []
+    const lineTop = 548 - shown.length * 15
+    const tabH = 18
+    ui.hitBox(4, lineTop - tabH - 4, VIEW_W - 28, 550, "chat-panel", false)
+    const focused = !!this.input || ui.hovered("chat-panel") || ui.hovered("chat-tab-chat") || ui.hovered("chat-tab-battle") || this.chatHover
+    this.chatHover = !!(ui.hovered("chat-panel") || ui.hovered("chat-tab-chat") || ui.hovered("chat-tab-battle"))
+    if (focused) {
+      const y = lineTop - tabH
+      if (ui.textButton(8, y, "对话", chatTab === "chat" ? FONT.YELLOW : FONT.WHITE, "chat-tab-chat")) chatTab = "chat"
+      if (ui.textButton(8 + measure("对话") + 12, y, "战斗记录", chatTab === "battle" ? FONT.YELLOW : FONT.WHITE, "chat-tab-battle")) chatTab = "battle"
+    }
+    shown.forEach((l, i) => ui.text(8, 548 - (shown.length - i) * 15, l.text, l.color, undefined, 12))
+    if ((chatLog.length > 0 || battleLog.length > 0) && !this.chatWnd && ui.textButton(VIEW_W - 22, 473, "◆", FONT.YELLOW, "chat-all")) {
+      this.chatWnd = true
+      this.chatWndScroll = 0
+    }
+    if (ui.hovered("chat-all")) ui.bottomLine = "打开完整记录（对话 / 战斗记录）。"
+    if (n > 0 && log.length > n) {
+      if (ui.textButton(VIEW_W - 22, 498, "▲", FONT.WHITE, "chat-up") && scroll < log.length - n) setActiveScroll(scroll + 1)
+      if (ui.textButton(VIEW_W - 22, 523, "▼", FONT.WHITE, "chat-down") && scroll > 0) setActiveScroll(scroll - 1)
+      if (scroll > 0 && ui.textButton(VIEW_W - 22, 548, "●", FONT.YELLOW, "chat-reset")) setActiveScroll(0)
+      if (ui.hovered("chat-up")) ui.bottomLine = `上拉，位置 ${log.length - scroll}`
+      if (ui.hovered("chat-down")) ui.bottomLine = `下拉，位置 ${log.length - scroll}`
+      if (ui.hovered("chat-reset")) ui.bottomLine = "回到最新"
+    }
+  }
 
   /** 心情图示（lssproto_MA_send）：自己先画（setCharMind），服务端广播给看得到的人；上一个还在播就不送 */
   sendMind(icon: number) {
@@ -880,25 +1011,34 @@ class FieldScreen implements Screen {
   openCount() { return this.menus.openCount() + (this.panel.etcOpen ? 1 : 0) + (this.chatWnd ? 1 : 0); }
 
   private chatWnd = false; private chatWndScroll = 0; // 完整聊天记录窗口：往前翻了几行
-  /** 完整的聊天记录：(60, 40)..(740, 530) 的半透明窗口，最近 200 行，滚轮或右边的 ▲▼ 翻，Esc 或 ✕ 关 */
+  /** 完整记录窗：对话 / 战斗记录双页 */
   private chatWindow() {
-    const x1 = 60 + MID_X, y1 = 40, x2 = 740 + MID_X, y2 = 530, rows = 26, lh = 17;
-    this.menus.rects.push([x1, y1, x2, y2]);
-    ui.box(x1, y1, x2, y2, "rgba(0,0,0,0.82)", true);
-    ui.box(x1, y1, x2, y2, "#c8a060", false);
-    ui.hitBox(x1, y1, x2, y2, "chatwnd-bg", false); // 挡住下面的点击
-    ui.text(x1 + 12, y1 + 8, `聊天记录（${chatLog.length} 行）`, FONT.YELLOW);
-    if (ui.textButton(x2 - 24, y1 + 8, "✕", FONT.WHITE, "chatwnd-close")) { this.chatWnd = false; return; }
-    const max = Math.max(0, chatLog.length - rows);
-    if (ui.textButton(x2 - 24, y1 + 40, "▲", FONT.WHITE, "chatwnd-up")) this.chatWndScroll += rows - 1;
-    if (ui.textButton(x2 - 24, y2 - 30, "▼", FONT.WHITE, "chatwnd-down")) this.chatWndScroll -= rows - 1;
-    this.chatWndScroll = Math.max(0, Math.min(max, this.chatWndScroll - wheel * 3));
-    const end = chatLog.length - this.chatWndScroll, shown = chatLog.slice(Math.max(0, end - rows), end);
-    shown.forEach((l, i) => ui.text(x1 + 12, y1 + 34 + i * lh, l.text, l.color, undefined, 12)); // 正文 12 像素，标题仍是 14
-    if (max > 0) { // 卷轴位置
-      const top = y1 + 62, bottom = y2 - 38, h = Math.max(12, (bottom - top) * rows / chatLog.length);
-      const y = top + (bottom - top - h) * (1 - this.chatWndScroll / max);
-      ui.box(x2 - 20, y, x2 - 14, y + h, "#c8a060", true);
+    const x1 = 60 + MID_X, y1 = 40, x2 = 740 + MID_X, y2 = 530, rows = 26, lh = 17
+    this.menus.rects.push([x1, y1, x2, y2])
+    ui.box(x1, y1, x2, y2, "rgba(0,0,0,0.82)", true)
+    ui.box(x1, y1, x2, y2, "#c8a060", false)
+    ui.hitBox(x1, y1, x2, y2, "chatwnd-bg", false)
+    if (ui.textButton(x1 + 12, y1 + 8, "对话", chatTab === "chat" ? FONT.YELLOW : FONT.WHITE, "chatwnd-tab-chat")) {
+      chatTab = "chat"
+      this.chatWndScroll = 0
+    }
+    if (ui.textButton(x1 + 12 + measure("对话") + 16, y1 + 8, "战斗记录", chatTab === "battle" ? FONT.YELLOW : FONT.WHITE, "chatwnd-tab-battle")) {
+      chatTab = "battle"
+      this.chatWndScroll = 0
+    }
+    const log = activeLog()
+    ui.text(x1 + 12 + measure("对话") + 16 + measure("战斗记录") + 20, y1 + 8, `（${log.length} 行）`, FONT.WHITE)
+    if (ui.textButton(x2 - 24, y1 + 8, "✕", FONT.WHITE, "chatwnd-close")) { this.chatWnd = false; return }
+    const max = Math.max(0, log.length - rows)
+    if (ui.textButton(x2 - 24, y1 + 40, "▲", FONT.WHITE, "chatwnd-up")) this.chatWndScroll += rows - 1
+    if (ui.textButton(x2 - 24, y2 - 30, "▼", FONT.WHITE, "chatwnd-down")) this.chatWndScroll -= rows - 1
+    this.chatWndScroll = Math.max(0, Math.min(max, this.chatWndScroll - wheel * 3))
+    const end = log.length - this.chatWndScroll, shown = log.slice(Math.max(0, end - rows), end)
+    shown.forEach((l, i) => ui.text(x1 + 12, y1 + 34 + i * lh, l.text, l.color, undefined, 12))
+    if (max > 0) {
+      const top = y1 + 62, bottom = y2 - 38, h = Math.max(12, (bottom - top) * rows / Math.max(1, log.length))
+      const y = top + (bottom - top - h) * (1 - this.chatWndScroll / max)
+      ui.box(x2 - 20, y, x2 - 14, y + h, "#c8a060", true)
     }
   }
 
@@ -925,9 +1065,12 @@ class FieldScreen implements Screen {
     }
     audio.ambientFrame(mk.env, timeZone(saHour(now)));
     if (now - this.seenSavedAt > 5000) { this.seenSavedAt = now; f.saveSeen(); } // 看过的格子每 5 秒存一次
-    // Esc 开关系统窗口、Ctrl+S 开关状态窗口（原版 MenuToggleFlag ^= JOY_ESC / JOY_CTRL_S）
+    // Esc：有窗口开着就只关窗；没有窗口时才切换系统窗口（底栏系统钮）
     if (!modal && !this.input) {
-      if (keyPressed.has("Escape")) { if (this.chatWnd) this.chatWnd = false; else if (this.menus.ai.open) this.menus.ai.close(); else if (this.menus.mapOpen) this.menus.toggleMap(); else if (!this.menus.gm.open) this.menus.toggleSystem(); }
+      if (keyPressed.has("Escape")) {
+        if (this.chatWnd) this.chatWnd = false
+        else if (!this.menus.closeOnEsc()) this.menus.toggleSystem()
+      }
 
       // PageUp / PageDown：切换自动战斗（gamemain.cpp，不说话）
       if (keyPressed.has("PageUp") || keyPressed.has("PageDown")) this.menus.toggleAuto(false);
@@ -1032,21 +1175,8 @@ class FieldScreen implements Screen {
         lines.forEach((t, i) => ui.texts.push({ x, y: top + 2 + i * 16, text: t, color: l.color, align: "center" }));
       } else ui.texts.push({ x: l.x, y: l.y - 14, text: l.text, color: l.color, align: "center" });
     }
-    // 聊天栏：左下角最近几行（行数在系统 → 聊天设定里调）。正文 12 像素，要改大小就改这里和完整记录里的 12
-    const end = chatLog.length - chatScroll, lines = settings.chatLines > 0 && !this.chatWnd ? chatLog.slice(Math.max(0, end - settings.chatLines), end) : []; // 完整记录开着时不画（会叠在一起）
-    lines.forEach((l, i) => ui.text(8, 548 - (lines.length - i) * 15, l.text, l.color, undefined, 12));
-    // 完整的聊天记录（额外新功能）：翻页钮上面的钮打开，列出最近 200 行
-    if (chatLog.length > 0 && !this.chatWnd && ui.textButton(VIEW_W - 22, 473, "◆", FONT.YELLOW, "chat-all")) { this.chatWnd = true; this.chatWndScroll = 0; }
-    if (ui.hovered("chat-all")) ui.bottomLine = "打开完整的聊天记录（最近 200 行）。";
-    // 聊天信息上拉 / 下拉 / 恢复（menu.cpp _SA_LIAOTIAN_ 的三个钮在 (785, 505 / 530 / 555)；原版的图 55260.. 不在资源里，用文字）
-    if (settings.chatLines > 0 && chatLog.length > settings.chatLines) {
-      if (ui.textButton(VIEW_W - 22, 498, "▲", FONT.WHITE, "chat-up") && chatScroll < chatLog.length - settings.chatLines) chatScroll++;
-      if (ui.textButton(VIEW_W - 22, 523, "▼", FONT.WHITE, "chat-down") && chatScroll > 0) chatScroll--;
-      if (chatScroll > 0 && ui.textButton(VIEW_W - 22, 548, "●", FONT.YELLOW, "chat-reset")) chatScroll = 0;
-      if (ui.hovered("chat-up")) ui.bottomLine = `聊天信息上拉，当前聊天信息位置 ${chatLog.length - chatScroll}`;
-      if (ui.hovered("chat-down")) ui.bottomLine = `聊天信息下拉，当前聊天信息位置 ${chatLog.length - chatScroll}`;
-      if (ui.hovered("chat-reset")) ui.bottomLine = "聊天信息正常显示";
-    }
+    // 聊天栏：对话 / 战斗记录（悬停显示 Tab）
+    this.drawChatBar();
     if (this.input) {
       ui.box(4, 550, VIEW_W - 4, 574, "rgba(0,0,0,0.55)", true);
       // 频道：附近 → 队伍（组队时，CHAT_MODE）→ 家族（有家族时，TalkMode 3 的 /FM）→ 世界

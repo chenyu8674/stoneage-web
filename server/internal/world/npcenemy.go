@@ -237,13 +237,20 @@ func (w *World) npcEnemyEncount(p, n *entity, mode int) {
 		w.npcEnemySay(p, n, "alreadymsg")
 		return
 	}
-	if msg, ok := data.ArgField(arg, "askbattlemsg1"); ok {
+	prefix := "askbattlemsg"
+	// againcond + againmsg1..6：条件成立时用再战确认文（雷尔任务完成后再次挑战）
+	if cond, ok := data.ArgField(arg, "againcond"); ok && w.passCheck(p, cond) {
+		if _, ok := data.ArgField(arg, "againmsg1"); ok {
+			prefix = "againmsg"
+		}
+	}
+	if msg, ok := data.ArgField(arg, prefix+"1"); ok {
 		// 第 2..6 行没有的也补一个换行；原版缓冲 512 字节，超过时什么都不做（"buffer over"）
 		var sb strings.Builder
 		sb.WriteString(msg)
 		for i := 2; i < 7; i++ {
 			sb.WriteByte('\n')
-			if s, ok := data.ArgField(arg, "askbattlemsg"+strconv.Itoa(i)); ok {
+			if s, ok := data.ArgField(arg, prefix+strconv.Itoa(i)); ok {
 				sb.WriteString(s)
 			}
 		}
@@ -338,11 +345,14 @@ func (w *World) npcEnemyRevivalTime(n *entity) time.Duration {
 }
 
 // npcEnemies 是 NPC_Util_getEnemy（mode 1）：enemyno 前 10 个依次出场（不存在的跳过），等级在敌人的等级范围内随机。
+// 可选 enemylv：与 enemyno 一一对应，写了正数就用该等级（用于 Boss 战换怪但维持原等级）。
 // 大型敌人最多 5 只、只站前排：第 6 只以后的大型敌人和前五只里第一只普通敌人对调，前五只都是大型的就不出场。
 func (w *World) npcEnemies(arg string) []*battle.Fighter {
 	bd := w.game.Battle
 	var specs []battle.EnemySpec
 	big := 0
+	lvArg, _ := data.ArgField(arg, "enemylv")
+	lvs := npcArgList(lvArg)
 	for i, s := range enemyNo(arg, 64) {
 		if i >= npcEnemyMaxEnemy {
 			break
@@ -351,7 +361,13 @@ func (w *World) npcEnemies(arg string) []*battle.Fighter {
 		if e == nil || bd.Temps[e.TempNo] == nil {
 			continue
 		}
-		spec := battle.EnemySpec{Enemy: e, Temp: bd.Temps[e.TempNo], Level: e.LvMin + w.rnd.IntN(e.LvMax-e.LvMin+1)}
+		lv := e.LvMin + w.rnd.IntN(e.LvMax-e.LvMin+1)
+		if i < len(lvs) {
+			if n := data.Atoi(lvs[i]); n > 0 {
+				lv = n
+			}
+		}
+		spec := battle.EnemySpec{Enemy: e, Temp: bd.Temps[e.TempNo], Level: lv}
 		if spec.Temp.Size != 1 {
 			specs = append(specs, spec)
 			continue

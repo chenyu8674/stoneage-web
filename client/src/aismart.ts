@@ -13,7 +13,8 @@
 //   6. 进攻：普通攻击每个敌人、攻击精灵的每个范围（单人 / 一排 / 全体）各估一个值 =
 //      预计伤害（不超过对方剩下的 HP）+ 打得倒时加上它的威胁 × 2（少一个人打我们）+ 威胁 × 0.3（先打凶的）− 用掉的 MP 的代价。
 //   7. 宠物：同样按技能估值（攻击类、全体类、守护主人、防御），先扣掉主人这回合预计打掉的 HP，
-//      避免主人已经打得倒的敌人宠物还去打；自动抓宠时有"手下留情"就对要抓的那只用，其余技能不打它。
+//      避免主人已经打得倒的敌人宠物还去打；但主人普攻时额外抬高"同目标普攻"（合击约 50%），
+//      即使主人预计能打死也仍可同砍（出手序可能宠先动）。自动抓宠时有"手下留情"就对要抓的那只用。
 // 学习：每场战斗看实际的结果——每种敌人一次打我方多少、自己与宠物每种技能一次打掉多少（没打中算 0）——
 // 存在 localStorage（sa.ai.learn.<角色名>），下一场就用学到的数字估，越打越准。
 
@@ -272,17 +273,27 @@ export function smartChoose(s: AiSettings, c: SmartContext): AiCommand & { key: 
   }
   // 主人这回合预计打掉的，从敌人剩下的 HP 扣掉，宠物就不去补刀已经打得倒的
   if (mine0) for (const [slot, d] of mine0.hits) hp.set(slot, Math.max(0, (hp.get(slot) ?? 0) - d));
+  // 主人普攻目标：合击要人宠同砍；即使预计打死也保留（宠可能更快先出手）
+  const jointTarget = (mine0?.kind === "attack" || out.kind === "attack") ? (mine0?.target ?? out.target) : -1;
 
   // 宠物
   const petF = f(pet);
   if (c.pet && petF && petF.hp > 0) {
+    const isNormalAtk = (sk: PetSkill) => sk.id === 1 || sk.func === "PETSKILL_NormalAttack";
     // 宠物固定的行动（设定）：普通攻击 = 技能 1、防御 = 技能 2，其余按名字找；对象照设定
     const pact = c.first ? s.petFirst : s.petThen;
     if (pact.kind !== "auto") {
       const skills = c.pet.skills.filter((x) => x.field !== 2);
       const sk = pact.kind === "attack" ? skills.find((x) => x.id === 1) : pact.kind === "guard" ? skills.find((x) => x.id === 2) : skills.find((x) => x.name === pact.name);
       const live = enemies.filter((e) => (hp.get(e.slot) ?? 0) > 0 && !(captureTarget && e.slot === captureTarget.slot));
-      const petEnemy = () => (live.sort((a, b) => threat(b) - threat(a))[0] ?? enemies[0])?.slot ?? -1;
+      const petEnemy = () => {
+        // 固定普攻：优先跟主人打同一只，方便合击
+        if (pact.kind === "attack" && jointTarget >= 0) {
+          const same = enemies.find((e) => e.slot === jointTarget && e.hp > 0 && !(captureTarget && e.slot === captureTarget.slot));
+          if (same) return same.slot;
+        }
+        return (live.sort((a, b) => threat(b) - threat(a))[0] ?? enemies[0])?.slot ?? -1;
+      };
       const t = sk ? petTargetSlot(sk.target, pact.target, me, pet, side, otherSide, petEnemy) : -1;
       if (sk && t >= 0) { out.pet = [sk.slot, t]; out.petKey = `pet:${c.pet.name}:${sk.id}`; return out; }
       out.chat.push(`宠物无法使用 ${pact.kind === "attack" ? "攻击" : pact.kind === "guard" ? "防御" : pact.name}，改用智能判断`);
@@ -305,16 +316,31 @@ export function smartChoose(s: AiSettings, c: SmartContext): AiCommand & { key: 
       }
       const d = c.mem.get(key, petPrior * petSkillPrior(sk));
       const live = enemies.filter((e) => (hp.get(e.slot) ?? 0) > 0 && !(captureTarget && e.slot === captureTarget.slot));
-      if (!live.length) continue;
+      if (!live.length && !(jointTarget >= 0 && isNormalAtk(sk))) continue;
       if (sk.target === 3 || sk.target === 4) {
+        if (!live.length) continue;
         let v = 0;
         for (const e of live) v += Math.min(d, hp.get(e.slot)!) + (d >= hp.get(e.slot)! ? threat(e) * 2 : 0);
         pplans.push({ value: v, slot: sk.slot, target: sk.target === 4 ? 22 : otherSide, key });
       } else if (sk.target === 1 || sk.target === 6 || sk.target === 7) {
         for (const e of live) {
           const left = hp.get(e.slot)!;
-          pplans.push({ value: Math.min(d, left) + (d >= left ? threat(e) * 2 + 5 : 0) + threat(e) * 0.3, slot: sk.slot, target: e.slot, key });
+          let v = Math.min(d, left) + (d >= left ? threat(e) * 2 + 5 : 0) + threat(e) * 0.3;
+          // 与主人同目标普攻：抬高估值，凑合击（约 50%、不闪）
+          if (isNormalAtk(sk) && e.slot === jointTarget) v += petPrior * 2.5;
+          pplans.push({ value: v, slot: sk.slot, target: e.slot, key });
         }
+      }
+    }
+    // 主人普攻目标已被估值扣成 0 时，上面 live 可能不含它：单独补一条同砍普攻
+    if (jointTarget >= 0) {
+      const nsk = c.pet.skills.find((x) => x.field !== 2 && isNormalAtk(x));
+      const e = enemies.find((x) => x.slot === jointTarget && x.hp > 0 && !(captureTarget && x.slot === captureTarget.slot));
+      if (nsk && e && (nsk.target === 1 || nsk.target === 6 || nsk.target === 7)) {
+        const key = `pet:${c.pet.name}:${nsk.id}`;
+        const d = c.mem.get(key, petPrior);
+        const already = pplans.some((p) => p.slot === nsk.slot && p.target === e.slot);
+        if (!already) pplans.push({ value: d + threat(e) * 0.3 + petPrior * 2.5, slot: nsk.slot, target: e.slot, key });
       }
     }
     const best = pplans.sort((a, b) => b.value - a.value)[0];

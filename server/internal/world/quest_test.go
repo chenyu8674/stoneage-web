@@ -23,8 +23,18 @@ func TestQuestLog(t *testing.T) {
 	if !ok {
 		t.Fatal("上线应收到任务日志")
 	}
-	if len(q.Quests) != 0 {
-		t.Fatalf("新角色不该有任务：%v", q.Quests)
+	if len(q.Quests) != 2 {
+		t.Fatalf("新角色应有 9102/9103：%v", q.Quests)
+	}
+	byID := map[int]proto.QuestEntry{}
+	for _, e := range q.Quests {
+		byID[e.ID] = e
+	}
+	if byID[9102].State != "未满足" || byID[9102].Name != "一至五转" {
+		t.Fatalf("新角色 9102 应为一至五转未满足：%v", byID[9102])
+	}
+	if byID[9103].State != "未满足" || byID[9103].Name != "六转" {
+		t.Fatalf("新角色 9103 应为六转未满足：%v", byID[9103])
 	}
 	has := func(list []proto.QuestEntry, id int, state string) *proto.QuestEntry {
 		for i := range list {
@@ -162,5 +172,87 @@ func TestQuestDiaryIDDoesNotStealEventHint(t *testing.T) {
 	}
 	if q := after[17]; !strings.Contains(q.Name, "五兄弟") {
 		t.Fatalf("接了精灵王不该让五兄弟的日志 17 从可接消失：%+v", q)
+	}
+}
+
+// 每个非隐藏的 jobdaily 编号都应出现在「我的任务」或「可接」里，保证「全部」始终可见。
+func TestAllQuestsAlwaysVisible(t *testing.T) {
+	w, db, g := setup(t)
+	c := newChar(t, db, "allvis", 1000, 47, 82)
+	cl := &gmClient{account: "allvis"}
+	w.Enter(c, cl)
+	w.Do(func() {})
+	want := map[int]bool{}
+	for _, j := range g.Quests {
+		if j.ID > 0 && !questHidden(j.ID) {
+			want[j.ID] = true
+		}
+	}
+	got := map[int]bool{}
+	var q9102, q9103 proto.QuestEntry
+	w.Do(func() {
+		p := w.players[int(c.ID)]
+		for _, q := range w.questLog(p) {
+			got[q.ID] = true
+			if q.ID == 9102 {
+				q9102 = q
+			}
+			if q.ID == 9103 {
+				q9103 = q
+			}
+		}
+		for _, q := range w.availableQuests(p) {
+			got[q.ID] = true
+		}
+	})
+	var missing []int
+	for id := range want {
+		if !got[id] {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("「全部」缺少任务编号：%v（应有 %d，实有 %d）", missing, len(want), len(got))
+	}
+	for _, id := range []int{49, 51, 55, 59, 63, 70, 75} {
+		if got[id] {
+			t.Fatalf("接不到的任务 %d 不应出现在面板：%v", id, got)
+		}
+	}
+	if q9102.ID != 9102 || q9102.State != "未满足" || q9102.Name != "一至五转" {
+		t.Fatalf("新角色 9102 应为一至五转未满足：%v", q9102)
+	}
+	if q9103.ID != 9103 || q9103.State != "未满足" || q9103.Name != "六转" {
+		t.Fatalf("新角色 9103 应为六转未满足：%v", q9103)
+	}
+	w.Do(func() { w.players[int(c.ID)].char.Trans = 5 })
+	w.Do(func() {
+		q9102, q9103 = proto.QuestEntry{}, proto.QuestEntry{}
+		for _, q := range w.questLog(w.players[int(c.ID)]) {
+			if q.ID == 9102 {
+				q9102 = q
+			}
+			if q.ID == 9103 {
+				q9103 = q
+			}
+		}
+	})
+	if q9102.State != "已完成" || q9103.State != "进行中" {
+		t.Fatalf("五转角色：9102 已完成、9103 进行中，实际 %v / %v", q9102, q9103)
+	}
+	w.Do(func() { w.players[int(c.ID)].char.Trans = 6 })
+	w.Do(func() {
+		q9102, q9103 = proto.QuestEntry{}, proto.QuestEntry{}
+		for _, q := range w.questLog(w.players[int(c.ID)]) {
+			if q.ID == 9102 {
+				q9102 = q
+			}
+			if q.ID == 9103 {
+				q9103 = q
+			}
+		}
+	})
+	if q9102.State != "已完成" || q9103.State != "已完成" {
+		t.Fatalf("六转角色 9102/9103 均应已完成：%v / %v", q9102, q9103)
 	}
 }

@@ -11,7 +11,7 @@ EventEnd
 EventNo:-1
 TYPE:MESSAGE
 EVENT:NOWEV=64&ITEM=18556&ENDEV=56&ITEM=18557&ENDEV=57&ITEM=18559&ITEM=18558
-NomalWindowMsg:\我们把四颗圣石都找齐了，赶快回去找玛丽娜丝姊姊吧！
+NomalWindowMsg:\n我们把四颗圣石都找齐了，赶快回去找玛丽娜丝姊姊吧！
 EventEnd
 
 
@@ -25,7 +25,7 @@ EventEnd
 EventNo:-1
 TYPE:MESSAGE
 EVENT:NOWEV=64&ITEM=18556&ITEM=18557&ITEM=18559
-NomalWindowMsg:\我们只缺属火的圣石了，怎么办呢？……\n岛上最热的地方，就是上次去过的龙王爷爷的家啰？……
+NomalWindowMsg:\n我们只缺属火的圣石了，怎么办呢？……\n岛上最热的地方，就是上次去过的龙王爷爷的家啰？……
 EventEnd
 
 
@@ -62,5 +62,4 @@ TYPE:MESSAGE
 EVENT:NOWEV=64&NOWEV=55
 NomalWindowMsg:\n我们要带鲁乌哥哥去哪边练习好呢？……
 EventEnd
-
 

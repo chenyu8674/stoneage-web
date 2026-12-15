@@ -112,6 +112,7 @@ export interface MenuHost {
   petState(slot: number, state: string): void;  // 宠物窗口的状态钮（rest / standby / battle）
   petRename(slot: number, name: string): void;
   petDrop(slot: number): void;                  // 由主程序弹确认框
+  petDropNow(slot: number): void;               // Ctrl+右键：不询问，直接丢掉
   petRide(slot: number): void;                  // 骑乘钮（lssproto_FM "R|P|格位"，骑着时再按就下来）
   canvas: HTMLCanvasElement;                    // 宠物改名的输入框叠在画布上
   logout(): void;                             // 原地登出 → 角色选择
@@ -226,7 +227,8 @@ export class Menus {
     });
     this.petWnd = new PetWindow({
       ui, canvas: host.canvas, pets: () => this.pets,
-      setState: (s, st) => host.petState(s, st), rename: (s, n) => host.petRename(s, n), drop: (s) => host.petDrop(s),
+      setState: (s, st) => host.petState(s, st), rename: (s, n) => host.petRename(s, n),
+      drop: (s) => host.petDrop(s), dropNow: (s) => host.petDropNow(s),
       ride: (s) => host.petRide(s),
       todo: (name) => host.chat(`${name}功能尚未开放。`, FONT.RED),
       snap: (p) => { const msg = album.snap(p); if (msg) host.chat(msg, FONT.WHITE); },
@@ -264,6 +266,29 @@ export class Menus {
   togglePets() { const open = !this.petWnd.open; if (open) this.closeOthers(); this.petWnd.toggle(); }
   toggleMap() { if (this.gm.open) this.gm.close(); this.mapOpen = !this.mapOpen; if (this.mapOpen) { this.mapWnd.reset(); if (this.items.open) this.items.toggle(); } }
   toggleSystem() { const open = !this.systemOpen; if (open) this.closeOthers(); this.systemOpen = open; this.go("main"); }
+
+  /** Esc：关掉当前开着的窗口；有关掉则返回 true（调用方不要再开系统窗）。
+   *  底栏按钮开的窗、以及战斗设定 / 任务 / 家族 / 摆摊等，都在这里关；
+   *  交易中只吞掉 Esc，不关交易也不开系统。 */
+  closeOnEsc(): boolean {
+    if (this.trade.open) return true
+    if (this.ai.open) { this.ai.close(); return true }
+    if (this.gm.open) { this.gm.close(); return true }
+    if (this.vendor.open) { this.vendor.close(true); return true }
+    if (this.family.open) { this.family.close(); return true }
+    if (this.quests.open) { this.quests.open = false; return true }
+    if (this.systemOpen) { this.systemOpen = false; this.go("main"); return true }
+    if (this.statusOpen) { this.statusOpen = false; return true }
+    if (this.petWnd.open) { this.petWnd.close(); return true }
+    if (this.mail.open) { this.mail.toggle(); return true }
+    if (album.open) { album.open = false; return true }
+    if (this.actions.open) { this.actions.open = false; return true }
+    if (this.items.open) { this.items.toggle(); return true }
+    if (this.mapOpen) { this.mapOpen = false; return true }
+    if (this.result) { this.result = null; return true }
+    if (this.duel) { this.duel = null; return true }
+    return false
+  }
 
   /** 离开地图画面（进战斗、登出）：拿掉宠物改名的 DOM 输入框 */
   leave() { this.petWnd.leave(); this.gm.leave(); this.vendor.close(false); this.removeAccountBoxes(); }
@@ -376,8 +401,15 @@ export class Menus {
         const last = this.gm.lastCmd
         ui.hitBox(rx, 576, rx + rw, 600, "tb-gm-repeat")
         ui.text(rx + 4, 581, "重复", last ? FONT.AQUA : FONT.GRAY)
-        if (ui.hovered("tb-gm-repeat")) ui.bottomLine = last ? `重复发送上一次 GM 指令：${last}` : "暂无上一次 GM 指令。"
-        if (ui.clicked("tb-gm-repeat") && last) this.gm.repeatLast()
+        if (ui.hovered("tb-gm-repeat")) {
+          ui.bottomLine = last
+            ? `重复发送上一次 GM 指令：${last}（Ctrl+点击执行 5 次）`
+            : "暂无上一次 GM 指令。"
+        }
+        if (ui.clicked("tb-gm-repeat") && last) {
+          const n = ui.mouse.clickWithCtrl ? 5 : 1
+          for (let i = 0; i < n; i++) this.gm.repeatLast()
+        }
     }
     const capName = this.host.status?.name ?? "";
     const cap = capName ? this.ai.captureOn(capName) : false;

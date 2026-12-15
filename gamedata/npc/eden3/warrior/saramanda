@@ -2,7 +2,20 @@
 
 NomalMainMsg:唯有加强力量本身，才足以抵抗一切邪恶。
 
-#### 解过火灵勇士给火魔法戒 ####	
+#### 火灵勇士拿到火魔法戒才关111 ####
+EventNo:111
+TYPE:ACCEPT
+EVENT:LV>100&ENDEV=4&ENDEV=81&ENDEV=110&NOWEV=111&ITEM!=20177
+AcceptMsg1:火灵勇士啊，千万不要以现在的成就而自满，要记得黑暗势力仍在伺机而动。
+AcceptMsg2:为了使你的力量更上一层楼，这个魔法戒指的力量可以帮助你。
+ThanksMsg1:这个戒指灌注了部分我的力量，可要小心使用。
+ItemFullMsg:你身上似乎放不下了。
+GetItem:20177
+EndSetFlg:111
+EventEnd
+
+
+#### 任务完成后再次领取火魔法戒 ####
 EventNo:-1
 TYPE:ACCEPT
 EVENT:LV>100&ENDEV=4&ENDEV=81&ENDEV=110&ENDEV=111&ITEM!=20177
@@ -85,7 +98,7 @@ EventEnd
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>89&ENDEV=4&ENDEV=81&NOWEV=175&NOWEV=176
-NomalWindowMsg:这个可恶的雷尔欺骗了大家，你快点去收拾他吧。
+NomalWindowMsg:我的身体被黑暗使者控制了！请找火精灵传送守卫，传到被控制的火精灵处并打败它，拿回骨头！
 EventEnd
 
 ####重复对话####

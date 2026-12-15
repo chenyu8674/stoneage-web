@@ -8,9 +8,9 @@ import (
 	"sa/server/internal/proto"
 )
 
-// 火城黑虎（日志 42，事件 112）：详情应有四种咒语片段遇敌区，双击可传送。
+// 火城黑虎（日志 42，事件 112）：详情应有十二年前/试炼洞窟葳娜与四种咒语片段，双击可传送。
 func TestQuestWarpBlackTigerFragments(t *testing.T) {
-	w, db, _ := setup(t)
+	w, db, g := setup(t)
 	h := data.Hometowns[0]
 	c := newChar(t, db, "tigerwarp", h.Floor, h.X, h.Y)
 	cl := &fakeClient{}
@@ -42,6 +42,42 @@ func TestQuestWarpBlackTigerFragments(t *testing.T) {
 		t.Fatal("火城黑虎进行中应有提示")
 	}
 	who, _, _ := strings.Cut(hint, "　还差：")
+
+	pastName, trialName := "", ""
+	if f := g.Floors[7351]; f != nil {
+		pastName = f.Name
+	}
+	if f := g.Floors[60308]; f != nil {
+		trialName = f.Name
+	}
+	wantNPC := []struct {
+		label string
+		floor int
+		x, y  int
+	}{
+		{"葳娜（" + pastName + "）", 7351, 39, 46},
+		{"葳娜（" + trialName + "）", 60308, 40, 44},
+	}
+	for _, tc := range wantNPC {
+		if !strings.Contains(who, tc.label) {
+			t.Fatalf("提示缺少 %s：%s", tc.label, hint)
+		}
+		w.QuestWarp(id, tc.label)
+		msgs := cl.take()
+		ef, ok := find[*proto.EnterFloor](msgs)
+		if !ok {
+			t.Fatalf("传送到 %s 应换地图：%v", tc.label, warpChats(msgs))
+		}
+		if ef.Floor != tc.floor {
+			t.Fatalf("%s 应传到 %d，实际 %d %s", tc.label, tc.floor, ef.Floor, ef.Name)
+		}
+		w.Do(func() {
+			e := w.players[id]
+			if abs(e.x-tc.x) > 2 || abs(e.y-tc.y) > 2 {
+				t.Errorf("%s 应传到 (%d,%d) 附近，实际 (%d,%d)", tc.label, tc.x, tc.y, e.x, e.y)
+			}
+		})
+	}
 
 	want := []struct {
 		name  string

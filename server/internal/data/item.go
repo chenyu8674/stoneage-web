@@ -152,6 +152,7 @@ func LoadItems(dataDir string) (map[int]*ItemDef, error) {
 			out[d.ID] = d
 		}
 	}
+	registerCustomItems(out)
 	return out, nil
 }
 

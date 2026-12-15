@@ -291,7 +291,7 @@ func TestPoolItemShop(t *testing.T) {
 	}
 }
 
-// 渔村 70,67 的人口贩子卖两包玛蕾菲雅（24800 一代、24818 二代），标价是道具原价 0。
+// 渔村 70,67 的人口贩子卖两包玛蕾菲雅（24800 一代、24818 二代）与两种宠物转生丹。
 func TestRenkouShop(t *testing.T) {
 	w, db, g := setup(t)
 	n := findNPC(t, w, "ItemShop", "ss_2000_70_67")
@@ -304,6 +304,7 @@ func TestRenkouShop(t *testing.T) {
 	}
 	c, cl := besideNPC(t, w, db, "买家", n)
 	id := int(c.ID)
+	w.Do(func() { w.players[id].char.Gold = 1_000_000 })
 	w.Talk(id, n.id)
 	menu, ok := find[*proto.ShopWindow](cl.take())
 	if !ok || menu.Mode != "menu" || menu.Title != "人口贩子" || !strings.Contains(menu.Msg, "要带哪一只") {
@@ -311,11 +312,14 @@ func TestRenkouShop(t *testing.T) {
 	}
 	w.NpcWindowReply(id, n.id, menu.Seq, 0, "1")
 	buy, ok := find[*proto.ShopWindow](cl.take())
-	if !ok || buy.Mode != "buy" || len(buy.Items) != 2 || buy.Items[0].Price != 0 || buy.Items[1].Price != 0 {
-		t.Fatalf("应卖两包、标价 0：%+v", buy)
+	if !ok || buy.Mode != "buy" || len(buy.Items) != 4 || buy.Items[0].Price != 0 || buy.Items[1].Price != 0 {
+		t.Fatalf("应卖两包+两丹，包标价 0：%+v", buy)
 	}
 	if !strings.Contains(buy.Items[0].Info, "一代") || !strings.Contains(buy.Items[1].Info, "二代") {
 		t.Fatalf("顺序应是一代、二代：%+v", buy.Items)
+	}
+	if buy.Items[2].Name != g.Items[data.PetTransPill1ID].Name || buy.Items[3].Name != g.Items[data.PetTransPill2ID].Name {
+		t.Fatalf("后两项应是转生丹：%+v", buy.Items)
 	}
 	w.NpcWindowReply(id, n.id, buy.Seq, 0, "1|1")
 	cl.take()

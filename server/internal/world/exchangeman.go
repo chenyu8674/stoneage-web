@@ -25,6 +25,7 @@ const (
 	seqExReqThank    = 238 // REQTHANK：接下委托的道谢（分页）
 	seqExAccThank    = 239 // ACCTHANK：没有 _NEWEVENT 时交换完的道谢（这里用不到）
 	seqExAccThankNew = 430 // ACCTHANKNEW：_NEWEVENT 的交换道谢，最后一页按 OK 才交换
+	seqExMsgGive     = 431 // MESSAGE+GetPet：先显示 NomalWindowMsg，确认后再交换
 )
 
 // NPC_MsgDisp 的编号（照原版数字）
@@ -127,6 +128,7 @@ func (w *World) exTypeCheck(p, n *entity, talk string) {
 
 // exMessage 是 NPC_TypeCheck 的 MESSAGE：有 NomalMsg 的先交换（NPC_AcceptDel）再用说的；有 NomalWindowMsg 的交换后用窗口显示
 // （"是"按钮）。写了 NomalWindowMsg1 的是分页，先显示第一页（"下一页"），到最后一页才交换（NPC_MsgDisp 99）。
+// 同时写了 GetPet 与 NomalWindowMsg（无分页）时：先显示送宠对话，点确认后再交换；宠物栏满才弹 PetFullMsg。
 // 交换成功后设"进行中"，传送 NPC，按 EndSetFlg / CleanFlg 设旗标。
 func (w *World) exMessage(p, n *entity, b string, evNo int, st exState) {
 	msg, say := data.ArgField(b, "NomalMsg")
@@ -137,6 +139,10 @@ func (w *World) exMessage(p, n *entity, b string, evNo int, st exState) {
 		}
 		if _, ok := data.ArgField(b, "NomalWindowMsg1"); ok {
 			w.exWindow(p, n, BtnNext, seqExStart, msg, st)
+			return
+		}
+		if _, hasPet := data.ArgField(b, "GetPet"); hasPet {
+			w.exWindow(p, n, BtnYes, seqExMsgGive, msg, st)
 			return
 		}
 	}
@@ -156,6 +162,24 @@ func (w *World) exMessage(p, n *entity, b string, evNo int, st exState) {
 		w.exWindow(p, n, BtnYes, seqExStart, msg, st)
 	}
 	w.warpByArg(p, b) // MESSAGE 段可写 WARP:楼层,x,y
+}
+
+// exMessageGive 在确认送宠窗口后执行交换：成功则设旗标；失败（如宠物栏满）由 exAcceptDel 弹出对应提示。
+func (w *World) exMessageGive(p, n *entity, st exState) {
+	_, b, evNo, _, ok := w.exSelect(p, n, st.key)
+	if !ok {
+		return
+	}
+	if !w.exAcceptDel(p, n, st) {
+		return
+	}
+	if evNo != -1 {
+		p.setEventNow(evNo)
+	}
+	w.exWarpNpc(n, b)
+	w.exEndFlags(p, b, evNo)
+	w.saveProgress(p)
+	w.warpByArg(p, b)
 }
 
 // exchangeReply 是 NPC_ExChangeManWindowTalked：离 NPC 超过 2 格不处理；按窗口编号与按钮决定下一个 NPC_MsgDisp。
@@ -184,6 +208,10 @@ func (w *World) exchangeReply(p, n *entity, win *npcWindow, button int, _ string
 		}
 	case seqExStart:
 		turn(exStartPage)
+	case seqExMsgGive:
+		if button == BtnYes || button == BtnOK {
+			w.exMessageGive(p, n, st)
+		}
 	case seqExReqThank:
 		turn(exReqThankPage)
 	case seqExAccThank:

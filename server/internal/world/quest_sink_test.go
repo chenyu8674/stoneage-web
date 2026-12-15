@@ -785,7 +785,7 @@ func TestQuestSinkGates(t *testing.T) {
 	}
 }
 
-// 伊拉的火之守护（177 进行中的支线，不是 40 必要的）：LV>79、ENDEV=177、ENDEV=4、带 2717 → MESSAGE 段交出 2717 拿 19292。
+// 伊拉的火之守护（177 进行中的支线，不是 40 必要的）：LV>79、ENDEV=177、ENDEV=4 → 无视巴那姆壶水量，直接拿 19292。
 func TestQuestSinkFireGuard(t *testing.T) {
 	w, db, _ := setup(t)
 	ira := qsNPC(t, w, "ExChangeMan", "giiru/event/sink/sink02")
@@ -793,9 +793,7 @@ func TestQuestSinkFireGuard(t *testing.T) {
 	id := int(c.ID)
 	qsLevel(w, id, 80)
 	exChar(w, id, func(e *entity) { e.setEventDone(4); e.setEventDone(177) })
-	giveItem(w, id, 2717)
 	qsTalk(t, w, cl, id, ira, "做的好")
-	qsCount(t, w, id, 2717, 0)
 	qsCount(t, w, id, 19292, 1)
 	// 拿了守护之后：要 ITEM!=19292 的几段都不成立，落到最后一段（没有 40 时）
 	qsTalk(t, w, cl, id, ira, "你怎么来到了这儿")

@@ -127,7 +127,7 @@ type Fighter struct {
 
 	Escaped bool
 	// Flown：被击飞（BENT_FLG_ULTIMATE，battle_event.c BATTLE_DamageSub）：一下伤害 ≥ 最大 HP × 1.2 + 20，或这场累计的伤害（ultimate）到了，
-	// 算倒下而且直接离开战斗（世界层 flownHome / afterTurn）；雷尔（101813 / 101814）不会被击飞
+	// 算倒下而且直接离开战斗（世界层 flownHome / afterTurn）；雷尔（101813 / 101814 / 101815）不会被击飞
 	Flown    bool
 	ultimate int
 
@@ -287,8 +287,9 @@ type Event struct {
 	Skill    string // 使用的技能名
 	Status   int    // 目标（无目标时为本人）行动后的异常状态
 	Guardian int    // 替目标挡下攻击的守护者位置，-1 为无
-	Combo    bool   // 同一个人接下来还有一下（连击），不用走回原位
-	ActorHP  int    // 行动者行动后的 HP（吸血）
+	Combo    bool // 同一个人接下来还有一下（连击），不用走回原位
+	Joint    bool // 多人合击中的一下（客户端：一起跑过去，挨个打完再弹总伤）
+	ActorHP  int  // 行动者行动后的 HP（吸血）
 	MPDamage int
 	Guarded  bool // 目标处于防御（客户端的命中特效用蓝色）
 	// 目标骑着宠物时：骑宠分到的伤害、骑宠剩下的 HP、骑宠因此倒下而退出战斗（落马）
@@ -350,6 +351,8 @@ type Battle struct {
 	OnTooth func(a, d *Fighter)
 	// Recalled 是换宠物时收回的宠物（petSwap），世界层在回合结束后结算
 	Recalled []*Fighter
+	// MakeEnemy 用来换半血变身的下一形态（雷尔终战）；nil 时不变身
+	MakeEnemy func(enemyID, level, slot int) *Fighter
 }
 
 func New(rnd *rand.Rand) *Battle { return &Battle{Rnd: rnd, Surprised: -1, guardian: map[int]int{}} }
@@ -497,16 +500,37 @@ func (b *Battle) Resolve(cmds map[int]Command) []Event {
 		return order[i].slot < order[j].slot
 	})
 
+	slots := make([]int, len(order))
+	for i, o := range order {
+		slots[i] = o.slot
+	}
+	jointOf := b.markJoint(slots, all)
+	acted := map[int]bool{}            // 合击里已经出手的人，轮到时跳过
+	readyCmd := map[int]Command{}      // 合击召集时已跑过 statusSeq 的指令（避免状态扣两次）
+	readyOK := map[int]bool{}
+
 	var ev []Event
 	for _, o := range order {
 		f := b.F[o.slot]
 		if f != o.f || !f.Alive() {
 			continue
 		}
+		if acted[o.slot] {
+			continue
+		}
 		if done, _ := b.Over(); done {
 			break
 		}
-		c, ok := b.statusSeq(f, all[o.slot], &ev)
+		gid := jointOf[o.slot]
+		var c Command
+		var ok bool
+		if c, ok = readyCmd[o.slot]; ok {
+			ok = readyOK[o.slot]
+		} else {
+			c, ok = b.statusSeq(f, all[o.slot], &ev)
+			b.tryLerBossMorph(f, &ev)
+			f = b.F[o.slot]
+		}
 		if !ok || !f.Alive() {
 			continue
 		}
@@ -515,8 +539,64 @@ func (b *Battle) Resolve(cmds map[int]Command) []Event {
 				continue
 			}
 		}
+		if gid > 0 {
+			defNo := b.jointTarget(f, c)
+			var members []int
+			if defNo >= 0 && jointNormal(c) && f.canMove() {
+				for _, s := range slots {
+					if jointOf[s] != gid || acted[s] {
+						continue
+					}
+					mf := b.F[s]
+					mc := all[s]
+					if s == o.slot {
+						members = append(members, s)
+						continue
+					}
+					if !mf.Alive() {
+						continue
+					}
+					mc2, mok := b.statusSeq(mf, mc, &ev)
+					readyCmd[s], readyOK[s] = mc2, mok
+					if !mok || !mf.Alive() || !mf.canMove() {
+						continue
+					}
+					if !jointNormal(mc2) {
+						jointOf[s] = 0
+						continue
+					}
+					if b.jointTarget(mf, mc2) != defNo {
+						// 混乱改目标等：退出合击组，稍后按 statusSeq 后的指令单独行动
+						jointOf[s] = 0
+						continue
+					}
+					members = append(members, s)
+				}
+			}
+			if len(members) >= 2 {
+				hit := b.jointAttack(members, defNo, &ev)
+				b.scanLerBossMorph(&ev)
+				for _, s := range hit {
+					acted[s] = true
+					b.afterAct(b.F[s], &ev)
+				}
+				// 没进合击演出的人（行动不能动等）：取消合击，稍后各自行动
+				for _, s := range members {
+					if !acted[s] {
+						jointOf[s] = 0
+					}
+				}
+				if acted[o.slot] {
+					continue
+				}
+			}
+			// 合击拆散：当前人按普通攻击打，并清掉合击标记，避免稍后又被拉进别人的合击
+			jointOf[o.slot] = 0
+		}
 		b.act(f, c, &ev)
+		b.scanLerBossMorph(&ev)
 		b.afterAct(f, &ev)
+		acted[o.slot] = true
 	}
 	b.tickMagicStatus()
 	// 战场属性的回合数：到了就回到无属性（"BV|15|0|"）
@@ -591,6 +671,7 @@ func (b *Battle) statusSeq(f *Fighter, c Command, ev *[]Event) (Command, bool) {
 						break
 					}
 				}
+				f.com = Attack // 混乱改普攻时同步 com，反击链才正确
 			}
 		}
 	}
@@ -632,6 +713,9 @@ func (b *Battle) act(f *Fighter, c Command, ev *[]Event) {
 	case Guard:
 		e := base
 		e.Kind = Guard
+		if e.Skill == "" {
+			e.Skill = "\u9632\u5fa1" // 防御
+		}
 		*ev = append(*ev, e)
 	case Escape:
 		ok := b.escapeCheck(f)
@@ -669,8 +753,12 @@ func (b *Battle) act(f *Fighter, c Command, ev *[]Event) {
 	case Capture:
 		b.capture(f, c.Target, ev)
 	default:
+		f.com = None
 		e := base
 		e.Kind = None
+		if e.Skill == "" {
+			e.Skill = "\u5f85\u673a" // 待机
+		}
 		*ev = append(*ev, e)
 	}
 }
@@ -700,6 +788,7 @@ type attackOpts struct {
 	explode    bool    // 爆裂攻击（PvP）
 	tooth      bool    // E啮齿术（客户端画 SPR_tooth）
 	roar       bool    // 狂狮怒吼（客户端画 CG_ICON_ROAR）
+	joint      bool    // 多人合击：不闪避、不当守护挡，伤害至少 1
 }
 
 // icon 是攻击者头上要画的技能图示（Event.Icon）。
@@ -735,7 +824,7 @@ func (b *Battle) attackSeq(a *Fighter, target int, o attackOpts, ev *[]Event) {
 	hits := max(1, o.hits)
 	t := b.pickTarget(a, target)
 	if t == nil {
-		*ev = append(*ev, Event{Actor: a.Slot, Kind: None, Target: -1, HP: a.HP, Status: a.Status(), Guardian: -1})
+		*ev = append(*ev, Event{Actor: a.Slot, Kind: None, Target: -1, HP: a.HP, Status: a.Status(), Guardian: -1, Skill: "\u5f85\u673a"})
 		return
 	}
 	first := len(*ev)
@@ -758,12 +847,18 @@ func (b *Battle) attackSeq(a *Fighter, target int, o attackOpts, ev *[]Event) {
 			d = b.F[g]
 		}
 		*ev = append(*ev, e)
+		if d != nil {
+			b.tryLerBossMorph(d, ev)
+		}
 		if over, _ := b.Over(); over || !a.Alive() {
 			cont = false
 			break
 		}
 	}
 	for i := first; i < len(*ev)-1; i++ {
+		if (*ev)[i].Kind == Morph {
+			continue // morph must stay its own client step (sprite / maxHp / shout)
+		}
 		(*ev)[i].Combo = true
 	}
 	// 反击：守方先反击攻方，然后攻方再反击，最多 5 次
@@ -778,6 +873,7 @@ func (b *Battle) attackSeq(a *Fighter, target int, o attackOpts, ev *[]Event) {
 			break
 		}
 		*ev = append(*ev, e)
+		b.scanLerBossMorph(ev)
 	}
 }
 
@@ -807,11 +903,11 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 	if d.Pet && d.Slot-5 == a.Slot {
 		d.AIDelta += aiFixSekkan // 主人打自己的宠物
 	}
-	if b.duck(a, d, o.duckMod) {
+	if !o.joint && b.duck(a, d, o.duckMod) {
 		e.Result, e.HP, e.Status, e.ActorHP = Dodge, d.HP, d.Status(), a.HP
 		return e, cont
 	}
-	if !isCounter {
+	if !isCounter && !o.joint {
 		if g, ok := b.guardian[d.Slot]; ok {
 			gf := b.F[g]
 			if g != d.Slot && gf.Alive() && gf.canMove() && gf.status[StConfusion] <= 0 && gf != a {
@@ -864,7 +960,11 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 		e.Guarded = true
 	}
 	if dmg < 1 && o.gbreak != 1 {
-		dmg = b.randi(0, 1)
+		if o.joint {
+			dmg = 1 // 合击每下至少 1（BATTLE_Combo）
+		} else {
+			dmg = b.randi(0, 1)
+		}
 	}
 	if dmg == 0 {
 		e.Result = Miss
@@ -964,7 +1064,7 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 	}
 	// 击飞（BATTLE_DamageSub 的 IsUltimate / BENT_FLG_ULTIMATE）：仅在这一下把目标打倒（HP <= 0）时才判定：
 	// 一下 ≥ 最大 HP × 1.2 + 20 直接击飞（2）；否则累计这场挨的伤害（CHAR_WORKULTIMATE），到了也击飞（1）。雷尔不会被击飞（_PETSKILL_LER）。
-	if full > 0 && d.Sprite != 101813 && d.Sprite != 101814 {
+	if full > 0 && d.Sprite != 101813 && d.Sprite != 101814 && d.Sprite != 101815 {
 		thr := int(float64(d.MaxHP)*1.2 + 20)
 		d.ultimate += dmg
 		if d.HP <= 0 {
@@ -982,6 +1082,7 @@ func (b *Battle) attackOnce(a, d *Fighter, o attackOpts, isCounter bool) (Event,
 	}
 	if dmg > 0 && o.status > 0 && d.HP > 0 && b.statusCheck(a, d, o.status) {
 		d.status[o.status] = o.turns + 1
+		e.OK = true // 本下成功附加异常（客户端战斗记录按成功上色，哪怕伤害只有 1）
 	}
 	if dmg > 0 && o.drain > 0 {
 		a.HP = min(a.MaxHP, a.HP+dmg*o.drain/100)

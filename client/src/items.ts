@@ -14,10 +14,6 @@ import type { InvItem, PetInfo, PetSkill, S2CInventory } from "./proto.gen.ts";
 import { EDGE_X, FONT, InputBox, boxColor, measure, wrapBytes, type Ui } from "./ui.ts";
 import { ANIM, findAction } from "./assets.ts";
 
-// 右键仍是加工标记。按住 Ctrl 再右键直接丢掉，不再询问。
-let rightWithCtrl = false;
-addEventListener("mousedown", (e) => { if (e.button === 2) rightWithCtrl = e.ctrlKey; }, true);
-
 // 宠物的地图技能（加工等，menu.cpp 的 mixFlag）：右键点道具栏标记，再到宠物窗口的技能页点技能。
 //   标记（第一个决定种类，之后的要同种）：料理（flg 4）要有"料理"、金属 / 宝石（8 / 16）要有"镶宝石"（精工）、耐久不满（32）要有"修复"，
 //   其他能加工的（2）有"精炼"且素材单一时是精炼，否则要有"加工"；再点一下取消。道具上写"合成 / 料理 / 精炼 / 精工 / 修复"。
@@ -276,7 +272,7 @@ export class ItemWindow {
       if (it && it.name === "不明道具" && s !== this.held && !mixing) ui.text(x - 14, y - 7, "不明", FONT.RED);
       if (on && ui.mouse.rightClicked && it && this.held < 0 && !this.anim) {
         const unknown = it.name === "不明道具";
-        if (rightWithCtrl && (s >= EQUIP_SLOTS || unknown)) this.host.dropNow(s);
+        if (ui.mouse.rightWithCtrl && (s >= EQUIP_SLOTS || unknown)) this.host.dropNow(s);
         else if (s >= EQUIP_SLOTS && !unknown) this.toggleMix(s, it);
       }
       if (it && it.pile > 1) ui.text(x + 10, y, String(it.pile), FONT.WHITE);
@@ -606,13 +602,7 @@ export class ItemWindow {
     if (it.damage) ui.text(wx + 150, wy + 331, `耐久度(${it.damage})`, color);
     const lines: [string, string][] = [];
     const wrap = (text: string, c: string) => {
-      let line = "", w = 0;
-      for (const ch of text) {
-        const cw = ch.charCodeAt(0) > 0xff ? 2 : 1;
-        if (w + cw > 28) { lines.push([line, c]); line = ""; w = 0; }
-        line += ch; w += cw;
-      }
-      if (line) lines.push([line, c]);
+      for (const line of wrapBytes(text, 28)) lines.push([line, c]);
     };
     // 使用 / 装备的条件（原版没有这一行，只把等级不够的名字标红）：装备栏与等级、能用的场合与对象
     const lvOk = it.level <= myLevel;

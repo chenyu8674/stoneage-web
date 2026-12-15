@@ -8,7 +8,7 @@ import (
 	"sa/server/internal/proto"
 )
 
-// 盐矿任务（日志 36）：详情应有哈罗山顶的医生，双击可传到 20105。
+// 盐矿任务（日志 36）：详情应有咍罗山的医生（不再重复列哈罗山顶的医生），双击可传到 20105。
 func TestQuestWarpSaltDoctor(t *testing.T) {
 	w, db, _ := setup(t)
 	h := data.Hometowns[0]
@@ -39,17 +39,26 @@ func TestQuestWarpSaltDoctor(t *testing.T) {
 	if hint == "" {
 		t.Fatal("盐矿任务进行中应有提示")
 	}
-	if !strings.Contains(hint, "哈罗山顶的医生") {
-		t.Fatalf("提示应有哈罗山顶的医生：%s", hint)
+	if strings.Contains(hint, "哈罗山顶的医生") {
+		t.Fatalf("不应再列哈罗山顶的医生：%s", hint)
+	}
+	if !strings.Contains(hint, "咍罗山的医生") {
+		t.Fatalf("提示应有咍罗山的医生：%s", hint)
 	}
 	who, _, _ := strings.Cut(hint, "　还差：")
 	target := ""
+	docs := 0
 	for _, seg := range strings.Split(who, "、") {
 		s := strings.TrimSpace(seg)
-		if strings.Contains(s, "哈罗山顶的医生") {
-			target = s
-			break
+		if strings.Contains(s, "医生") {
+			docs++
+			if target == "" {
+				target = s
+			}
 		}
+	}
+	if docs != 1 {
+		t.Fatalf("医生传送项应只有一个，实际 %d：%s", docs, hint)
 	}
 	if target == "" {
 		t.Fatalf("找不到医生传送项：%s", hint)

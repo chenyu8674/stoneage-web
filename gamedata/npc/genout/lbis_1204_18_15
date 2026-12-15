@@ -6,12 +6,11 @@ sell_msg:卖东西,卖,sell,uru
 sell_main:要卖哪种恐龙的肉呢？
 other_msg:提示,情报,状况,肉,niku
 hint_msg:
-sellonly_msg:欢迎光临\n欢迎到柯尔克的肉品店\卖肉！
+sellonly_msg:欢迎光临\n欢迎到柯尔克的肉品店\n卖肉！
 stone_msg:钱带的好多喔！
 realy_msg:真的这个好吗？
 LimitItemNo:1234-1249
 
 special_rate:1.0
-
 
 

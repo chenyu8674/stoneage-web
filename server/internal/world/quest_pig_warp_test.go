@@ -65,7 +65,7 @@ func TestQuestWarpWindPigIta(t *testing.T) {
 		if e.floor != 60343 {
 			t.Fatalf("实际楼层应为 60343，得到 %d", e.floor)
 		}
-		if abs(e.x-22) > 2 || abs(e.y-21) > 2 {
+		if abs(e.x-23) > 2 || abs(e.y-21) > 2 {
 			t.Fatalf("应站在伊塔附近，实际 (%d,%d)", e.x, e.y)
 		}
 	})

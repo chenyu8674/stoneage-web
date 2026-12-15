@@ -14,7 +14,7 @@
 
 import type { PetInfo, PetSkill, S2CPets } from "./proto.gen.ts";
 import { ANIM, findAction } from "./assets.ts";
-import { FONT, FONT_SIZE, SYS, InputBox, boxColor, measure, type Ui } from "./ui.ts";
+import { FONT, FONT_SIZE, SYS, InputBox, boxColor, measure, wrapBytes, type Ui } from "./ui.ts";
 
 const CG = {
   PET_WND_VIEW: 26044, PET_WND_DETAIL: 26045, NAME_CHANGE_WND: 26049, PET_WAZA_WND: 26130, PET_WAZA_BAR_1: 26131,
@@ -39,6 +39,7 @@ export interface PetHost {
   setState(slot: number, state: string): void; // lssproto_KS（出战）/ 待命
   rename(slot: number, name: string): void;    // lssproto_KN
   drop(slot: number): void;                    // lssproto_DP，由主程序弹确认框
+  dropNow(slot: number): void;                 // Ctrl+右键：不询问，直接丢掉
   ride(slot: number): void;                    // lssproto_FM "R|P|格位"
   todo(name: string): void;                    // 没做的功能
   snap(p: PetInfo): void;                      // 照相（相簿）
@@ -49,19 +50,6 @@ export interface PetHost {
 
 /** GBK 字节数（全角 2、半角 1），原版字串长度都按字节算 */
 function bytes(s: string): number { let n = 0; for (const ch of s) n += ch.charCodeAt(0) > 0xff ? 2 : 1; return n; }
-
-/** 按字节宽切行（技能说明每行 24 个半角宽，全角字不切开，同原版 GetStrLastByte 的处理） */
-function splitBytes(s: string, max: number): string[] {
-  const out: string[] = [];
-  let line = "", w = 0;
-  for (const ch of s) {
-    const cw = ch.charCodeAt(0) > 0xff ? 2 : 1;
-    if (w + cw > max) { out.push(line); line = ""; w = 0; }
-    line += ch; w += cw;
-  }
-  if (line) out.push(line);
-  return out;
-}
 
 export class PetWindow {
   open = false;
@@ -128,10 +116,13 @@ export class PetWindow {
       const nameId = `pet-name${p.slot}`;
       if (this.centerText(x + 3, y, p.freeName || p.name, color, nameId)) { this.sel = p.slot; this.page = 1; this.dir = 1; }
       if (ui.hovered(nameId)) {
-        ui.bottomLine = "点名字看详细资料，按右键丢出宠物。";
+        ui.bottomLine = "点名字看详细资料，右键丢出，Ctrl+右键直接丢掉。";
         this.extPanel(p, rects);
-        // MOUSE_RIGHT_CRICK：丢出（_DROPPETWND 先问"确定要丢出你的宠物吗？"）
-        if (ui.mouse.rightClicked && p.state !== "ride") this.host.drop(p.slot); // 骑着的不能丢
+        // MOUSE_RIGHT_CRICK：丢出；Ctrl+右键跳过确认框
+        if (ui.mouse.rightClicked && p.state !== "ride") {
+          if (ui.mouse.rightWithCtrl) this.host.dropNow(p.slot);
+          else this.host.drop(p.slot);
+        }
       }
       ui.text(x + 122, y, `${p.trans}转`, color); // _SHOWPETTRN_
       y += 24;
@@ -417,7 +408,7 @@ export class PetWindow {
       }
       y += 25;
     }
-    if (hover) splitBytes(hover.memo.trim(), 24).forEach((l, i) => ui.text(wx + 32, wy + 252 + i * 20, l, FONT.WHITE));
+    if (hover) wrapBytes(hover.memo, 24).forEach((l, i) => ui.text(wx + 32, wy + 252 + i * 20, l, FONT.WHITE));
     x = wx + 20; y = wy + 330;
     if (ui.image(CG.RETURN_BTN, x + 100 + 70, y, "pet-return") && ui.clicked("pet-return")) this.page = 1;
     if (ui.button(CG.PREV_BTN, x + 16 + 16 + 8, y, "pet-prev", CG.PREV_BTN + 1)) this.step(-1);

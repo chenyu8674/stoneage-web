@@ -91,7 +91,7 @@ EventEnd
 EventNo:-1
 TYPE:MESSAGE
 EVENT:ENDEV=40
-NomalWindowMsg:\n他已经是火之征服者\n这个地方还有用处吗\n\n要对于[火]有感情可以很简单\n也可以很困难\请勿忘这件事并继续您的旅程吧
+NomalWindowMsg:\n他已经是火之征服者\n这个地方还有用处吗\n\n要对于[火]有感情可以很简单\n也可以很困难\n请勿忘这件事并继续您的旅程吧
 EventEnd
 
 
@@ -100,5 +100,4 @@ TYPE:MESSAGE
 EVENT:LV>0
 NomalWindowMsg:\n\n\n你来这里是要做什么的?
 EventEnd
-
 

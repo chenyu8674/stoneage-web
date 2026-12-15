@@ -28,6 +28,7 @@ const SE_ACCEPT = 202, SE_DONE = 211;
 
 // 「未完成」也含「完成」二字，不能当已完成
 const isDone = (q: QuestEntry) => (q.state.includes("完成") || q.state.includes("结束")) && !q.state.includes("未完成")
+const isUnmet = (q: QuestEntry) => q.state === "未满足"
 
 export class QuestWindow {
   open = false;
@@ -68,7 +69,7 @@ export class QuestWindow {
           this.host.chat(`任务完成：${q.name}`, FONT.GREEN);
           this.host.se(SE_DONE);
           this.tracked.delete(q.id);
-        } else {
+        } else if (!isUnmet(q)) {
           this.host.chat(`接到任务：${q.name}（${q.state}）${q.hint ? "　→ " + q.hint : ""}`, FONT.YELLOW);
           this.host.se(SE_ACCEPT);
           this.tracked.add(q.id);
@@ -81,17 +82,18 @@ export class QuestWindow {
     this.page = Math.min(this.page, Math.max(0, Math.ceil(this.currentList().length / PAGE) - 1));
   }
 
-  /** 菜单开关：打开时默认进「进行中」 */
+  /** 菜单开关：打开时默认进「进行中」，没有进行中则进「可接」 */
   toggle() {
     if (this.open) { this.open = false; this.pinned = null; return }
     this.show()
   }
 
-  /** 打开任务窗口（默认进行中）；传入任务则翻到并锁定该项 */
+  /** 打开任务窗口；默认「进行中」，没有进行中任务则「可接」。传入任务则翻到并锁定该项 */
   show(focus?: QuestEntry) {
     this.host.ensureOpen()
     this.open = true
-    this.tab = 0
+    const inProgress = this.quests.some((q) => !isDone(q) && !isUnmet(q))
+    this.tab = focus || inProgress ? 0 : 1
     this.page = 0
     this.pinned = null
     this.host.refresh()
@@ -112,17 +114,18 @@ export class QuestWindow {
 
   private currentList(): QuestEntry[] {
     const byId = (a: QuestEntry, b: QuestEntry) => a.id - b.id || a.name.localeCompare(b.name);
-    const inProgress = this.quests.filter((q) => !isDone(q)).sort(byId);
+    const inProgress = this.quests.filter((q) => !isDone(q) && !isUnmet(q)).sort(byId);
     const canTake = this.available.filter((q) => q.state === "可接").sort(byId);
     const done = this.quests.filter((q) => isDone(q)).sort(byId);
+    const unmet = this.quests.filter(isUnmet).sort(byId);
     if (this.tab === 0) return inProgress;
     if (this.tab === 1) return canTake;
     if (this.tab === 2) return done;
-    return [...inProgress, ...this.available, ...done].sort(byId);
+    return [...inProgress, ...this.available, ...unmet, ...done].sort(byId);
   }
 
   /** 追踪中、还没完成的任务 */
-  tracking(): QuestEntry[] { return this.quests.filter((q) => this.tracked.has(q.id) && !isDone(q)); }
+  tracking(): QuestEntry[] { return this.quests.filter((q) => this.tracked.has(q.id) && !isDone(q) && !isUnmet(q)); }
 
   /** 地图画面右上角（楼层名下面）：追踪中的任务与提示；双击名称 / 提示打开并选中该任务 */
   hud(ui: Ui, top = 88) {
@@ -161,10 +164,11 @@ export class QuestWindow {
     ui.window(x, y, W, H, "quest-wnd");
     rects.push([x, y, x + W * 64, y + H * 48]);
     const byId = (a: QuestEntry, b: QuestEntry) => a.id - b.id || a.name.localeCompare(b.name);
-    const inProgress = this.quests.filter((q) => !isDone(q)).sort(byId);
+    const inProgress = this.quests.filter((q) => !isDone(q) && !isUnmet(q)).sort(byId);
     const canTakeList = this.available.filter((q) => q.state === "可接").sort(byId);
     const doneList = this.quests.filter((q) => isDone(q)).sort(byId);
-    const allList = [...inProgress, ...this.available, ...doneList].sort(byId);
+    const unmetList = this.quests.filter(isUnmet).sort(byId);
+    const allList = [...inProgress, ...this.available, ...unmetList, ...doneList].sort(byId);
     const lists = [inProgress, canTakeList, doneList, allList] as const;
     const list = lists[this.tab] ?? inProgress;
     let hover = null as QuestEntry | null; // 在 forEach 里设，as 免得 TS 把它收窄成 null

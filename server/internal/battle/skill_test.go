@@ -94,6 +94,47 @@ func TestStatusInflictChance(t *testing.T) {
 	}
 }
 
+func TestIdleEnemyDoesNotCounterOrGetOurCounter(t *testing.T) {
+	// 敌方本回合待机（com=None）：我方打他时，双方都不应出现反击
+	b := New(rnd(41))
+	p := player(0)
+	p.HP, p.MaxHP, p.Quick, p.FixQuick, p.Atk = 100000, 100000, 200, 200, 50
+	b.Add(p)
+	e := enemy(EnemySlot(0), "gu:1")
+	e.HP, e.MaxHP, e.Quick, e.FixQuick = 100000, 100000, 200, 200
+	b.Add(e)
+	p.com, e.com = Attack, None
+	for i := 0; i < 100; i++ {
+		var ev []Event
+		b.attackSeq(p, e.Slot, attackOpts{}, &ev)
+		for _, x := range ev {
+			if x.Kind == Counter {
+				t.Fatalf("待机的敌人不应进入反击链：%+v", ev)
+			}
+		}
+	}
+}
+
+func TestNoneSkillNeverAttacks(t *testing.T) {
+	// Attack + PETSKILL_None 若误入 skillAttack，不得打出攻击事件
+	b := New(rnd(42))
+	p := player(0)
+	b.Add(p)
+	e := enemy(EnemySlot(0), "")
+	b.Add(e)
+	e.com = None
+	var ev []Event
+	b.skillAttack(e, Command{Kind: Attack, Target: 0, Skill: &data.Skill{Name: "待机", Func: "PETSKILL_None"}}, &ev)
+	for _, x := range ev {
+		if x.Kind == Attack || x.Kind == Counter {
+			t.Fatalf("待机技能不应产生攻击/反击：%+v", ev)
+		}
+	}
+	if len(ev) != 1 || ev[0].Kind != None {
+		t.Fatalf("应只有待机事件：%+v", ev)
+	}
+}
+
 func TestCounterHappens(t *testing.T) {
 	b := New(rnd(4))
 	p := player(0)
@@ -165,6 +206,19 @@ func TestEnemyHealRevive(t *testing.T) {
 	b.support(healer, Command{Kind: Heal, Target: 0}, &ev)
 	if ev[0].Kind != Heal || hurt.HP <= 1 {
 		t.Fatalf("应回复受伤的同伴：%+v", ev)
+	}
+	hurt.HP = hurt.MaxHP
+	healer.HP = healer.MaxHP
+	ev = nil
+	b.support(healer, Command{Kind: Heal, Target: 0, Skill: &data.Skill{Name: "E回复技", Func: "ENEMYSKILL_ReHP"}}, &ev)
+	if len(ev) == 0 || ev[0].Kind != Attack {
+		t.Fatalf("全员满血（无人低于 2/3）时应改为普通攻击：%+v", ev)
+	}
+	hurt.HP = hurt.MaxHP / 2 // 不到 2/3，应回复且可奶满
+	ev = nil
+	b.support(healer, Command{Kind: Heal, Target: 0, Skill: &data.Skill{Name: "E回复技", Func: "ENEMYSKILL_ReHP"}}, &ev)
+	if len(ev) == 0 || ev[0].Kind != Heal || hurt.HP <= hurt.MaxHP/2 {
+		t.Fatalf("受伤同伴应回复：%+v hp=%d", ev, hurt.HP)
 	}
 	hurt.HP = 0
 	ev = nil

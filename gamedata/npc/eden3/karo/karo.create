@@ -86,7 +86,7 @@ action=5
 ###### ÈøµÇ(ÒÁËş¹¤×÷ÊÒ) ######
 {
 floorid=60306
-borncenter=22,21
+borncenter=23,21
 dir=4
 time=0
 createnum=1
@@ -124,7 +124,7 @@ graphicname=100720
 {
 name=ÒÁËş
 floorid=60343
-borncenter=22,21
+borncenter=23,21
 dir=4
 createnum=1
 ignoreinvincible=1
@@ -160,7 +160,7 @@ graphicname=16606
 ###### ÈøµÇ(Õ½¶·ĞÍ) ######
 {
 floorid=60312
-borncenter=22,21
+borncenter=23,21
 dir=4
 time=0
 createnum=1

@@ -52,6 +52,7 @@ func TestQuestWarpDodoWuWu(t *testing.T) {
 		{"布洛沙达", 60072, 44, 48},
 		{"地城老人", 7107, 12, 17},
 		{"阿谷拔（萨伊洛山洞第四层）", 60066, 52, 49},
+		{"阿谷拔（萨伊洛山顶）", 60068, 14, 21},
 	}
 	for _, tc := range wantNPC {
 		target := ""

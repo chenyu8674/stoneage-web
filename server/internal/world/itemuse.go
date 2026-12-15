@@ -124,6 +124,12 @@ func (w *World) ItemUse(charID, slot, target int) {
 				w.useUp(e, slot)
 				w.itemsChanged(e)
 			}
+		case "ITEM_petTransPill":
+			petSlot := -1
+			if target >= 1 && target <= PetSlots {
+				petSlot = target - 1
+			}
+			w.usePetTransPill(e, slot, def, pet, petSlot)
 		case "ITEM_MysteriousGift", "ITEM_Refresh", "ITEM_Luck", "ITEM_Gold", "ITEM_AddFame", "ITEM_useSkup", "ITEM_useNoenemy",
 			"ITEM_useEncounter", "ITEM_useDeathcounter", "ITEM_useMaxRedSocks", "ITEM_useMaxRedSocksNew", "ITEM_changePetOwner",
 			"ITEM_useRenameItem", "ITEM_WaterWordStatus", "ITEM_randEnemyEquipOne":
@@ -576,13 +582,28 @@ func (w *World) SetStayEncounter(charID int, on bool) {
 	})
 }
 
-// StayEncounterReady 客户端战斗动画播放结束、回到地图画面后调用：1 秒后允许下一场原地遇敌（含自动遇敌与恶魔宝石）。
-func (w *World) StayEncounterReady(charID int) {
+// StayEncounterReady 客户端战斗结束、回到地图后调用。
+// 普通战斗：再等 1 秒才允许下一场原地遇敌（等动画淡出）。
+// 快速战斗：再等 0.1 秒（单独定时触发，不依赖 1 秒的 stayTick）。
+func (w *World) StayEncounterReady(charID int, quick bool) {
+	delay := time.Second
+	if quick {
+		delay = 100 * time.Millisecond
+	}
 	w.Do(func() {
 		e := w.players[charID]
 		if e == nil || !e.stay {
 			return
 		}
-		e.stayAfter = time.Now().Add(time.Second)
+		e.stayAfter = time.Now().Add(delay)
 	})
+	if quick {
+		time.AfterFunc(delay, func() {
+			w.Do(func() {
+				if e := w.players[charID]; e != nil {
+					w.checkStayEncounter(e)
+				}
+			})
+		})
+	}
 }

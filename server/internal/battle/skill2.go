@@ -1,6 +1,7 @@
 package battle
 
 import (
+	"fmt"
 	"strings"
 
 	"sa/server/internal/data"
@@ -458,6 +459,7 @@ func (b *Battle) battleModel(f *Fighter, c Command, o attackOpts, ev *[]Event) {
 				x.charge = -1
 			}
 			e.Status = x.Status()
+			e.OK = true // 本下成功附加异常
 		}
 		*ev = append(*ev, e)
 	}
@@ -626,12 +628,39 @@ func (b *Battle) steal(f *Fighter, c Command, ev *[]Event) {
 // drainAll 是群蝠四窜（BATTLE_BatFly）与分身地裂（BATTLE_DivideAttack）：敌方每人扣固定比例，不会闪避、不看光镜守。
 // 群蝠：没骑宠的扣 HP/10，骑着的人与骑宠各扣 HP/20（至少 1），扣的总量回到自己身上；
 // 分身：玩家 MP 减半，没骑宠的扣 HP/5，骑着的人与骑宠各扣 HP/10。
+// 演出改走咒术通道：分身用地属性全体魔法（地震 attmagic idx 12）；
+// 群蝠用群蜂乱舞同款飞行物件（101867/101868），全体轮流打在每个人身上。
 func (b *Battle) drainAll(f *Fighter, s *data.Skill, ev *[]Event) {
 	bat := s.Func == "PETSKILL_BatFly"
+	var am *data.AttMagic
+	batEffect, batAtt := 0, ""
+	if bat {
+		// 与群蜂乱舞 option 图一致：敌方施法 101867、我方 101868；type3=全体轮流
+		batEffect = 101867
+		if f.Slot < SideOffset {
+			batEffect = 101868
+		}
+		batAtt = "3|120|0|0|-40"
+	} else {
+		magicIdx := 12 // 地震（群体地）
+		amOff := magicIdx * 2
+		if f.Slot < SideOffset {
+			amOff++
+		}
+		if amOff >= 0 && amOff < len(b.AttMagics) {
+			am = &b.AttMagics[amOff]
+		}
+	}
 	first, total := len(*ev), 0
 	for _, i := range b.targetable(1 - f.Side()) {
 		t := b.F[i]
-		e := Event{Actor: f.Slot, Kind: Attack, Target: t.Slot, Guardian: -1, Skill: s.Name, Result: Normal}
+		e := Event{Actor: f.Slot, Kind: Magic, Target: t.Slot, Guardian: -1, Skill: s.Name, Result: MagicDamage}
+		if bat {
+			e.Effect, e.Att = batEffect, batAtt
+		} else if am != nil {
+			e.Effect = am.Sprite
+			e.Att = fmt.Sprintf("%d|%d|%d|%d|%d", am.AttackType, am.SliceTime, am.ShowType, am.Sx, am.Sy)
+		}
 		div, rideDiv := 5, 10
 		if bat {
 			div, rideDiv = 10, 20
@@ -667,6 +696,7 @@ func (b *Battle) drainAll(f *Fighter, s *data.Skill, ev *[]Event) {
 	}
 	for i := first; i < len(*ev); i++ {
 		(*ev)[i].ActorHP = f.HP
+		(*ev)[i].ActorMP = f.MP
 	}
 	if len(*ev) == first {
 		*ev = append(*ev, Event{Actor: f.Slot, Kind: None, Target: -1, HP: f.HP, Status: f.Status(), Guardian: -1})

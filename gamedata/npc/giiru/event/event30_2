@@ -1,6 +1,6 @@
 NomalMainMsg:你要来向我寻求什么答案呢？
 
-#确认玩家见到扬恩或任务挡束
+#确认玩家见到扬恩或任务结束
 EventNo:-1
 TYPE:MESSAGE
 EVENT:ENDEV=4&ENDEV=29&ENDEV=30&NOWEV=54,ENDEV=4&ENDEV=29&ENDEV=30&ENDEV=54

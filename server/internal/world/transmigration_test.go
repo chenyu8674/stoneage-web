@@ -286,7 +286,8 @@ func TestGMTensei(t *testing.T) {
 	})
 }
 
-// 任务面板的转生提示（jobdaily_h5.txt）：9101 已从面板隐藏；四个洞窟做齐后列 9102「漆黑洞窟·找精灵王转生」；6 转之后不列。
+// 任务面板的转生提示：9101 隐藏；9102「一至五转」、9103「六转」始终可见。
+// 9102「还差」列等级与四大洞窟；9103「还差」列六转额外条件；5 转起 9102 已完成，6 转起 9103 已完成。
 func TestTransQuestHints(t *testing.T) {
 	w, db, g := setup(t)
 	n := transNPC(t, w)
@@ -301,8 +302,22 @@ func TestTransQuestHints(t *testing.T) {
 		})
 		return out
 	}
-	if q := ids(); q[9101].ID != 0 || q[9102].ID != 0 {
-		t.Fatalf("1 级不应列转生提示：%v", q)
+	skFloor := ""
+	if f := g.Floors[32021]; f != nil {
+		skFloor = f.Name
+	}
+	q := ids()
+	if q[9101].ID != 0 || q[9102].ID == 0 || q[9103].ID == 0 {
+		t.Fatalf("9101 已隐藏，应列 9102/9103：%v", q)
+	}
+	if q[9102].Name != "一至五转" || q[9103].Name != "六转" {
+		t.Fatalf("名称应为 一至五转 / 六转：%v %v", q[9102], q[9103])
+	}
+	if q[9102].State != "未满足" || !strings.Contains(q[9102].Hint, "等级达到80：未完成") {
+		t.Fatalf("1 级 9102 应为未满足并提示等级：%v", q[9102])
+	}
+	if q[9103].State != "未满足" || !strings.Contains(q[9103].Hint, "萨姆吉尔任务：未完成") {
+		t.Fatalf("1 级 9103 应为未满足并提示六转条件：%v", q[9103])
 	}
 	w.Do(func() {
 		p := w.players[id]
@@ -310,38 +325,72 @@ func TestTransQuestHints(t *testing.T) {
 		p.setEventDone(39)
 		p.setEventDone(40)
 	})
-	if q := ids(); q[9101].ID != 0 || q[9102].ID != 0 {
-		t.Fatalf("9101 已隐藏，缺洞窟时也不应列 9102：%v", q)
+	q = ids()
+	if q[9102].State != "未满足" {
+		t.Fatalf("四大洞窟未齐应为未满足：%v", q[9102])
+	}
+	if !strings.Contains(q[9102].Hint, "精灵王（"+skFloor+"）") {
+		t.Fatalf("找应只列精灵王传送：%s", q[9102].Hint)
+	}
+	if !strings.Contains(q[9102].Hint, "等级达到80：已完成") ||
+		!strings.Contains(q[9102].Hint, "琉璃洞窟：已完成") || !strings.Contains(q[9102].Hint, "深红洞窟：已完成") ||
+		!strings.Contains(q[9102].Hint, "玄黄洞窟：未完成") || !strings.Contains(q[9102].Hint, "碧青洞窟：未完成") {
+		t.Fatalf("还差应列等级与四大洞窟完成状况：%s", q[9102].Hint)
+	}
+	for _, bad := range []string{"帖拉所伊朵", "抓守护兽", "守门人", "大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽"} {
+		if strings.Contains(q[9102].Hint, bad) {
+			t.Fatalf("不应再列旧提示：%s", q[9102].Hint)
+		}
 	}
 	w.Do(func() {
 		p := w.players[id]
 		p.setEventDone(42)
 		p.setEventDone(46)
 	})
-	catch := ""
-	if f := g.Floors[32006]; f != nil {
-		catch = f.Name
+	q = ids()
+	if q[9102].State != "进行中" {
+		t.Fatalf("等级与四大洞窟都齐应为进行中：%v", q[9102])
 	}
-	q := ids()
-	if q[9101].ID != 0 || q[9102].State != "进行中" || !strings.Contains(q[9102].Hint, "守门人") || !strings.Contains(q[9102].Hint, "帖拉所伊朵（") || !strings.Contains(q[9102].Hint, "抓守护兽（"+catch+"）") {
-		t.Fatalf("四个洞窟做齐应列找精灵王，并带到地下 6 楼抓守护兽：%v", q)
-	}
-	for _, bad := range []string{"琉璃", "碧青", "深红", "玄黄", "大地的守护兽", "水的守护兽", "火的守护兽", "风的守护兽"} {
-		if strings.Contains(q[9102].Hint, bad) {
-			t.Fatalf("不应再分守护兽类型或指到四大洞窟：%s", q[9102].Hint)
-		}
+	if !strings.Contains(q[9102].Hint, "玄黄洞窟：已完成") || !strings.Contains(q[9102].Hint, "碧青洞窟：已完成") {
+		t.Fatalf("四大洞窟做齐后还差应全是已完成：%s", q[9102].Hint)
 	}
 	w.Do(func() {
-		fl, x, y, _, _, ok := w.questWarpDest("抓守护兽（" + catch + "）")
-		if !ok || fl != 32006 {
-			t.Fatalf("抓守护兽应传到 32006：%d", fl)
+		fl, x, y, _, _, ok := w.questWarpDest(nil, "精灵王（"+skFloor+"）")
+		if !ok || fl != 32021 {
+			t.Fatalf("精灵王应传到 32021：%d ok=%v", fl, ok)
 		}
 		if _, warp := g.WarpAt(fl, x, y); warp || !g.Tiles.Walkable(g.Floors[fl], x, y) {
-			t.Fatalf("抓守护兽的落点不能是传送点或不能走：(%d,%d)", x, y)
+			t.Fatalf("精灵王的落点不能是传送点或不能走：(%d,%d)", x, y)
 		}
 	})
+	w.Do(func() {
+		p := w.players[id]
+		p.char.Trans = 5
+		p.setEventDone(63)
+		p.setEventDone(136)
+		p.setEventDone(175)
+		p.setEventDone(176)
+	})
+	q = ids()
+	if q[9102].State != "已完成" || q[9103].State != "进行中" {
+		t.Fatalf("5 转后：9102 已完成、9103 进行中，实际 %v", q)
+	}
+	if !strings.Contains(q[9103].Hint, "琉璃洞窟：") ||
+		!strings.Contains(q[9103].Hint, "萨姆吉尔任务：已完成") ||
+		!strings.Contains(q[9103].Hint, "泪之石任务：已完成") ||
+		!strings.Contains(q[9103].Hint, "雷尔任务：已完成") ||
+		!strings.Contains(q[9103].Hint, "二转长老宠（乌力乌力/凯比/克克尔/威伯）") ||
+		!strings.Contains(q[9103].Hint, "魔界之门的碎片（雷尔任务获得）") {
+		t.Fatalf("9103 还差应列四大洞窟与六转条件：%s", q[9103].Hint)
+	}
+	if strings.Contains(q[9103].Hint, "二转长老宠") && strings.Contains(q[9103].Hint, "二转长老宠（乌力乌力/凯比/克克尔/威伯）：") {
+		t.Fatalf("二转长老宠不应带完成判断：%s", q[9103].Hint)
+	}
+	if strings.Contains(q[9103].Hint, "碎片×15") || strings.Contains(q[9103].Hint, "/15") {
+		t.Fatalf("魔界之门的碎片不应带数量判断：%s", q[9103].Hint)
+	}
 	w.Do(func() { w.players[id].char.Trans = 6 })
-	if q := ids(); q[9101].ID != 0 || q[9102].ID != 0 {
-		t.Fatalf("6 转之后不应再列：%v", q)
+	if q := ids(); q[9101].ID != 0 || q[9102].State != "已完成" || q[9103].State != "已完成" {
+		t.Fatalf("6 转之后 9102/9103 均应已完成：%v", q)
 	}
 }

@@ -7,7 +7,7 @@ import (
 )
 
 // 金飞任务（任务 32 / 事件 81）整条链：霍特直接给 19697（不需要 19696）→ 交飞龙（宠物 271）接下栅栏（进行中）
-// → PC 团老大给 19698 → 霍特收到 19698 给 19699（只一次，任务仍进行中）→ 总教练收报告给 20228 和石币（完成）。
+// → PC 团老大给 19698 → 霍特收到 19698 给 19699（只一次，任务仍进行中）→ 总教练收报告给石币（完成，不再给 20228）。
 // 还没拿到报告时找总教练，不该完成。
 func TestQuestChain81(t *testing.T) {
 	w, db, g := setup(t)
@@ -120,8 +120,8 @@ func TestQuestChain81(t *testing.T) {
 	stand(coach)
 	before := gold()
 	talk(coach)
-	if exCount(w, id, 20228) != 0 || gold() != before || eventDone(81) {
-		t.Fatalf("没有报告时总教练不该给奖赏或完成：20228=%d 石币差=%d 做完=%v", exCount(w, id, 20228), gold()-before, eventDone(81))
+	if gold() != before || eventDone(81) {
+		t.Fatalf("没有报告时总教练不该给奖赏或完成：石币差=%d 做完=%v", gold()-before, eventDone(81))
 	}
 	if st := state(); st != "进行中" {
 		t.Fatalf("没有报告时任务应仍进行中：%q", st)
@@ -144,15 +144,15 @@ func TestQuestChain81(t *testing.T) {
 		t.Fatalf("报告只能拿一份：%d", exCount(w, id, 19699))
 	}
 
-	// 6. 总教练收报告：给 20228 和石币，完成（NOW81 清掉）
+	// 6. 总教练收报告：只给石币，完成（NOW81 清掉）；不再给亚伊欧骑乘证明 20228
 	stand(coach)
 	before = gold()
 	talk(coach)
 	if exCount(w, id, 19699) != 0 || exCount(w, id, 19698) != 0 {
 		t.Fatalf("报告和悔过书应交给总教练：19699=%d 19698=%d", exCount(w, id, 19699), exCount(w, id, 19698))
 	}
-	if exCount(w, id, 20228) != 1 {
-		t.Fatalf("应拿到亚伊欧骑乘证明 20228：%d", exCount(w, id, 20228))
+	if exCount(w, id, 20228) != 0 {
+		t.Fatalf("不应再给亚伊欧骑乘证明 20228：%d", exCount(w, id, 20228))
 	}
 	if gold()-before != 200000 {
 		t.Fatalf("应拿到 200000 石币：差 %d", gold()-before)
@@ -166,7 +166,10 @@ func TestQuestChain81(t *testing.T) {
 
 	// 7. 再找总教练：不再给奖赏
 	talk(coach)
-	if exCount(w, id, 20228) != 1 {
-		t.Fatalf("完成后不该再给 20228：%d", exCount(w, id, 20228))
+	if gold()-before != 200000 {
+		t.Fatalf("完成后不该再给石币：差 %d", gold()-before)
+	}
+	if exCount(w, id, 20228) != 0 {
+		t.Fatalf("完成后也不该给 20228：%d", exCount(w, id, 20228))
 	}
 }

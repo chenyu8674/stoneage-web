@@ -85,6 +85,18 @@ graphicname=101813
 
 {
 name=À×¶û
+floorid=2000
+borncenter=63,55
+dir=6
+time=1
+ignoreinvincible=1
+createnum=1
+enemy=sb_dou|file:add80/sa75/ler/lerpk5.arg
+graphicname=101813
+}
+
+{
+name=À×¶û
 floorid=8518
 borncenter=29,25,1,1
 dir=6
@@ -180,3 +192,13 @@ graphicname=24353
 enemy=changeevent|file:add80/sa75/ler/ler9.arg
 }
 
+{
+name=¾¿¼«À×¶û
+floorid=8520
+borncenter=33,27,1,1
+dir=6
+ignoreinvincible=1
+createnum=1
+graphicname=101815
+enemy=changeevent|file:add80/sa75/ler/lerpet.arg
+}
