@@ -146,10 +146,16 @@ func TestSaveProgressColsFrozen(t *testing.T) {
 			t.Fatalf("charCols 缺少进度列 %q", col)
 		}
 	}
-	// 幸存者不得把徽章写进角色行
-	for _, forbidden := range []string{"badge", "unlocks", "account_meta", "survivor"} {
+	// 徽章不得写进角色行；survivor 分型列可读但不进 SaveProgress
+	for _, forbidden := range []string{"badge", "unlocks", "account_meta"} {
 		if strings.Contains(charCols, forbidden) {
-			t.Fatalf("charCols 不得含幸存者字段 %q", forbidden)
+			t.Fatalf("charCols 不得含 %q", forbidden)
 		}
+	}
+	if !strings.Contains(charCols, "survivor") {
+		t.Fatal("charCols 应含 survivor 分型列")
+	}
+	if strings.Contains(SaveProgressCols, "survivor") || strings.Contains(SaveProgressCols, "badge") {
+		t.Fatal("SaveProgress 不得含 survivor/badge")
 	}
 }

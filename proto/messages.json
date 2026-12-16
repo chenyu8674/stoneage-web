@@ -3,7 +3,7 @@
   "types": {
     "CharSummary": [["id", "int"], ["name", "string"], ["sprite", "int"], ["face", "int"], ["level", "int"],
       ["hp", "int"], ["atk", "int"], ["def", "int"], ["agi", "int"], ["charm", "int"], ["dp", "int"],
-      ["attrs", "int[]"], ["logins", "int"], ["hometown", "int"]],
+      ["attrs", "int[]"], ["logins", "int"], ["hometown", "int"], ["survivor", "bool"]],
     "LineInfo": [["id", "int"], ["name", "string"], ["online", "int"]],
     "ServerGroup": [["name", "string"], ["lines", "LineInfo[]"]],
     "ObjInfo": [["id", "int"], ["kind", "string"], ["name", "string"], ["sprite", "int"], ["x", "int"], ["y", "int"], ["dir", "int"], ["level", "int"],
@@ -75,7 +75,7 @@
     "CharList": [],
     "CharCreate": [["name", "string"], ["sprite", "int"], ["face", "int"],
       ["vital", "int"], ["str", "int"], ["tgh", "int"], ["dex", "int"],
-      ["earth", "int"], ["water", "int"], ["fire", "int"], ["wind", "int"], ["hometown", "int"]],
+      ["earth", "int"], ["water", "int"], ["fire", "int"], ["wind", "int"], ["hometown", "int"], ["survivor", "bool"]],
     "CharDelete": [["id", "int"]],
     "CharEnter": [["id", "int"]],
     "MapReq": [["floor", "int"], ["x1", "int"], ["y1", "int"], ["x2", "int"], ["y2", "int"]],

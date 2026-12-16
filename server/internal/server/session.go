@@ -369,27 +369,9 @@ func (s *session) sendSurvivorRun() {
 }
 
 func (s *session) survivorStart() {
-	sr := s.survivorRuns()
-	if sr == nil {
-		s.Send(&proto.SurvivorRunState{Active: false, Message: "服务未就绪"})
-		return
-	}
-	run, err := sr.Start(s.account.ID)
-	if err != nil {
-		msg := err.Error()
-		if errors.Is(err, world.ErrSurvivorRunExists) {
-			msg = "已有进行中的幸存者局"
-		}
-		s.Send(&proto.SurvivorRunState{Active: false, Message: msg})
-		s.sendSurvivorRun()
-		return
-	}
-	s.Send(&proto.SurvivorRunState{
-		Active: true, Level: run.Level, Shell: run.Shell, Shellfish: run.Shellfish, Cookie: run.Cookie,
-		Floor: run.Floor, Wins: run.Wins, Phase: run.Phase, Message: "已开局（空白 1 级；未进大地图）",
-	})
+	// 入口已拍板：仅幸存者角色登录进固定地图区自动开局；禁止旁路「开一局」协议
+	s.Send(&proto.SurvivorRunState{Active: false, Message: "请用幸存者角色登录进入；不提供手动开局入口"})
 }
-
 func (s *session) survivorAbandon() {
 	sr := s.survivorRuns()
 	if sr == nil {
@@ -775,7 +757,7 @@ func summary(c store.Character) proto.CharSummary {
 	d := data.DeriveStats(c.Vital, c.Str, c.Tgh, c.Dex)
 	return proto.CharSummary{ID: int(c.ID), Name: c.Name, Sprite: c.Sprite, Face: c.Face, Level: c.Level,
 		HP: d.HP, Atk: d.Atk, Def: d.Def, Agi: d.Agi, Charm: c.Charm, DP: 0,
-		Attrs: []int{c.Earth, c.Water, c.Fire, c.Wind}, Logins: c.Logins, Hometown: c.Hometown}
+		Attrs: []int{c.Earth, c.Water, c.Fire, c.Wind}, Logins: c.Logins, Hometown: c.Hometown, Survivor: c.Survivor}
 }
 
 func (s *session) sendCharList(ctx context.Context) {
@@ -805,7 +787,7 @@ func (s *session) createChar(ctx context.Context, m *proto.CharCreate) {
 		reply(err.Error())
 		return
 	}
-	if m.Hometown < 0 || m.Hometown >= len(data.Hometowns) {
+	if !m.Survivor && (m.Hometown < 0 || m.Hometown >= len(data.Hometowns)) {
 		reply("出生地不存在")
 		return
 	}
@@ -814,11 +796,18 @@ func (s *session) createChar(ctx context.Context, m *proto.CharCreate) {
 		reply("角色位已满")
 		return
 	}
-	h := data.Hometowns[m.Hometown]
+	floor, x, y, hometown := 0, 0, 0, m.Hometown
+	if m.Survivor {
+		floor, x, y = world.SurvivorSpawn()
+		hometown = 0
+	} else {
+		h := data.Hometowns[m.Hometown]
+		floor, x, y = h.Floor, h.X, h.Y
+	}
 	c, err := st.CreateCharacter(ctx, store.Character{AccountID: s.account.ID, Name: name, Sprite: m.Sprite, Level: 1,
-		Hometown: m.Hometown, Floor: h.Floor, X: h.X, Y: h.Y, Face: m.Face,
+		Hometown: hometown, Floor: floor, X: x, Y: y, Face: m.Face,
 		Vital: m.Vital, Str: m.Str, Tgh: m.Tgh, Dex: m.Dex, Earth: m.Earth, Water: m.Water, Fire: m.Fire, Wind: m.Wind,
-		Charm: data.InitialCharm})
+		Charm: data.InitialCharm, Survivor: m.Survivor})
 	if errors.Is(err, store.ErrExists) {
 		reply("名字已被使用")
 		return

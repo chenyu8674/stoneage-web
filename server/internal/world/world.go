@@ -174,6 +174,7 @@ func New(game *data.Game, db store.Store, log *slog.Logger, seed int64) *World {
 	w.fam = NewFamilies(db, log)
 	w.ameta = NewAccountMetas(db, log)
 	w.sruns = NewSurvivorRuns(w.ameta, log)
+	ensureSurvivorFloors(game)
 	go func() {
 		for f := range w.saves {
 			f()
@@ -341,10 +342,38 @@ func (w *World) Enter(c store.Character, cl Client) {
 			old.client.Kick("角色在别处登录")
 			w.leave(old)
 		}
-		f := w.game.Floors[c.Floor]
-		if f == nil || !w.game.Tiles.Walkable(f, c.X, c.Y) {
-			h := data.Hometowns[max(0, min(c.Hometown, len(data.Hometowns)-1))]
-			c.Floor, c.X, c.Y = h.Floor, h.X, h.Y
+		if c.Survivor {
+			// 幸存者：强制固定地图区；登录即开/续局（空白叠加局外强化）
+			ensureSurvivorFloors(w.game)
+			fl, x, y := SurvivorSpawn()
+			c.Floor, c.X, c.Y = fl, x, y
+			c.Gold, c.Items, c.Pets = 0, "", ""
+			c.Level = SurvivorStartLevel
+			if w.sruns != nil {
+				if _, ok := w.sruns.Get(c.AccountID); !ok {
+					if _, err := w.sruns.Start(c.AccountID); err != nil && w.log != nil {
+						w.log.Warn("幸存者开局失败", "account", c.AccountID, "err", err)
+					}
+				}
+				if run, ok := w.sruns.Get(c.AccountID); ok {
+					c.Level = run.Level
+					// 准备区出生；战斗中/胜后仍先落到准备区，后续由层状态机迁
+					if run.Phase == RunPhaseFight {
+						c.Floor, c.X, c.Y = FightSpawn()
+					}
+				}
+			}
+		} else {
+			f := w.game.Floors[c.Floor]
+			if f == nil || !w.game.Tiles.Walkable(f, c.X, c.Y) {
+				h := data.Hometowns[max(0, min(c.Hometown, len(data.Hometowns)-1))]
+				c.Floor, c.X, c.Y = h.Floor, h.X, h.Y
+			}
+			// 普通角色不得停在幸存者楼层
+			if IsSurvivorFloor(c.Floor) {
+				h := data.Hometowns[max(0, min(c.Hometown, len(data.Hometowns)-1))]
+				c.Floor, c.X, c.Y = h.Floor, h.X, h.Y
+			}
 		}
 		e := &entity{id: int(c.ID), kind: "player", name: c.Name, sprite: c.Sprite, floor: c.Floor, x: c.X, y: c.Y,
 			dir: c.Dir, client: cl, char: c, visible: map[int]bool{}, stepTokens: StepBurst}
@@ -373,6 +402,10 @@ func (w *World) Enter(c store.Character, cl Client) {
 		w.sendPets(e)
 		w.sendQuests(e)
 		w.placeOnFloor(e, c.Floor, c.X, c.Y, c.Dir)
+		if c.Survivor {
+			w.spawnSurvivorLayerNPCs(e)
+			w.sysMsg(e, "欢迎来到幸存者地图区。准备好后前往战斗区挑战。", colorWhite)
+		}
 		w.notifyLoginLogout(e, true) // 名片上的在线
 		w.deliverStoredMails(e)      // MessageFlush
 		w.returnAwayPets(e)
@@ -458,8 +491,13 @@ func (w *World) leave(e *entity) {
 	delete(w.players, e.id)
 	w.notifyLoginLogout(e, false)
 	w.famLogout(e)
-	w.save(e)
-	w.saveProgress(e) // 下线时把数值也存一次：登出消失的道具（上面刚拿掉）与还没来得及存的变化都写进去
+	if e.char.Survivor && w.sruns != nil {
+		// MVP 断线策略：未领不补；已领在账号；局清空（S2.4）
+		w.sruns.Destroy(e.char.AccountID)
+	} else {
+		w.save(e)
+		w.saveProgress(e) // 下线时把数值也存一次：登出消失的道具（上面刚拿掉）与还没来得及存的变化都写进去
+	}
 	w.log.Info("下线", "char", e.name)
 }
 
@@ -494,6 +532,15 @@ func (w *World) Move(charID, x, y, dir int) {
 			fl, x, y := warp.ToFloor, warp.ToX, warp.ToY
 			if warp.Free != "" {
 				fl, x, y = w.freeWarpDest(e, warp)
+			}
+			if e.char.Survivor && !IsSurvivorFloor(fl) {
+				e.client.Send(&proto.PosCorrect{X: e.x, Y: e.y, Dir: e.dir})
+				w.sysMsg(e, "幸存者角色无法进入大地图。", colorYellow)
+				return
+			}
+			if !e.char.Survivor && IsSurvivorFloor(fl) {
+				e.client.Send(&proto.PosCorrect{X: e.x, Y: e.y, Dir: e.dir})
+				return
 			}
 			w.placeOnFloor(e, fl, x, y, e.dir)
 			return
@@ -578,6 +625,14 @@ func (w *World) Talk(charID, npcID int) {
 			return
 		}
 		dist := max(abs(n.x-p.x), abs(n.y-p.y))
+		if isSurvivorNPC(n.npc) {
+			if dist > 2 {
+				return
+			}
+			w.face(p, n)
+			w.survivorNPCTalk(p, n)
+			return
+		}
 		switch n.npc.Function {
 		case "TownPeople":
 			if dist > 3 {
@@ -1021,6 +1076,10 @@ func (w *World) ReturnHome(charID int) {
 	w.Do(func() {
 		e := w.players[charID]
 		if e == nil {
+			return
+		}
+		if e.char.Survivor {
+			w.sysMsg(e, "幸存者角色无法回大地图纪录点。", colorYellow)
 			return
 		}
 		// lssproto_CharLogout_recv（flg 1 回记录点，_CHAR_NEWLOGOUT）的检查，照原版的顺序

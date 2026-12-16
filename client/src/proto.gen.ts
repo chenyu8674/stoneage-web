@@ -1,6 +1,6 @@
 // 由 server/tools/protogen 根据 proto/messages.json 生成，请勿手改。
 
-export interface CharSummary { id: number; name: string; sprite: number; face: number; level: number; hp: number; atk: number; def: number; agi: number; charm: number; dp: number; attrs: number[]; logins: number; hometown: number; }
+export interface CharSummary { id: number; name: string; sprite: number; face: number; level: number; hp: number; atk: number; def: number; agi: number; charm: number; dp: number; attrs: number[]; logins: number; hometown: number; survivor: boolean; }
 export interface LineInfo { id: number; name: string; online: number; }
 export interface ServerGroup { name: string; lines: LineInfo[]; }
 export interface ObjInfo { id: number; kind: string; name: string; sprite: number; x: number; y: number; dir: number; level: number; leader: boolean; battle: number; help: boolean; action: number; family: string; trade: boolean; vendor: string; mind: number; }
@@ -50,7 +50,7 @@ export interface C2SChangeSecret { t: "ChangeSecret"; password: string; secret: 
 export interface C2SLogin { t: "Login"; account: string; password: string; }
 export interface C2SSelectLine { t: "SelectLine"; id: number; }
 export interface C2SCharList { t: "CharList"; }
-export interface C2SCharCreate { t: "CharCreate"; name: string; sprite: number; face: number; vital: number; str: number; tgh: number; dex: number; earth: number; water: number; fire: number; wind: number; hometown: number; }
+export interface C2SCharCreate { t: "CharCreate"; name: string; sprite: number; face: number; vital: number; str: number; tgh: number; dex: number; earth: number; water: number; fire: number; wind: number; hometown: number; survivor: boolean; }
 export interface C2SCharDelete { t: "CharDelete"; id: number; }
 export interface C2SCharEnter { t: "CharEnter"; id: number; }
 export interface C2SMapReq { t: "MapReq"; floor: number; x1: number; y1: number; x2: number; y2: number; }
@@ -156,7 +156,7 @@ export type S2CType = S2C["t"];
 
 // 栏位的预设值表（fillDefaults 用）：i 数字、s 字串、b 布林、a 阵列、T:型别、A:型别阵列
 const SCHEMA: Record<string, [string, string][]> = {
-  CharSummary: [["id","i"],["name","s"],["sprite","i"],["face","i"],["level","i"],["hp","i"],["atk","i"],["def","i"],["agi","i"],["charm","i"],["dp","i"],["attrs","a"],["logins","i"],["hometown","i"]],
+  CharSummary: [["id","i"],["name","s"],["sprite","i"],["face","i"],["level","i"],["hp","i"],["atk","i"],["def","i"],["agi","i"],["charm","i"],["dp","i"],["attrs","a"],["logins","i"],["hometown","i"],["survivor","b"]],
   LineInfo: [["id","i"],["name","s"],["online","i"]],
   ServerGroup: [["name","s"],["lines","A:LineInfo"]],
   ObjInfo: [["id","i"],["kind","s"],["name","s"],["sprite","i"],["x","i"],["y","i"],["dir","i"],["level","i"],["leader","b"],["battle","i"],["help","b"],["action","i"],["family","s"],["trade","b"],["vendor","s"],["mind","i"]],

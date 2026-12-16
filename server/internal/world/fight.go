@@ -867,6 +867,10 @@ func (w *World) charDetail(e *entity, s workStats) []string {
 // saveProgress 在后台保存等级与各项数值。
 func (w *World) saveProgress(e *entity) {
 	c := e.char
+	if c.Survivor {
+		// 幸存者局内成长不写主盘；仅保留建角分型与模板档
+		return
+	}
 	w.enqueue("prog:"+strconv.FormatInt(c.ID, 10), func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

@@ -22,6 +22,7 @@ type CharSummary struct {
 	Attrs    []int  `json:"attrs,omitempty"`
 	Logins   int    `json:"logins,omitempty"`
 	Hometown int    `json:"hometown,omitempty"`
+	Survivor bool   `json:"survivor,omitempty"`
 }
 
 type LineInfo struct {
@@ -477,6 +478,7 @@ type CharCreate struct {
 	Fire     int    `json:"fire,omitempty"`
 	Wind     int    `json:"wind,omitempty"`
 	Hometown int    `json:"hometown,omitempty"`
+	Survivor bool   `json:"survivor,omitempty"`
 }
 
 func (*CharCreate) MsgType() string { return "CharCreate" }

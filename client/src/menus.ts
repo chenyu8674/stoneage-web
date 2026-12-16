@@ -745,12 +745,10 @@ export class Menus {
     ui.text(x, y, `当前徽章：${badgeTxt}（账号共享，与石币无关）`, FONT.AQUA); y += 20;
     const rs = this.runState;
     if (!rs) ui.text(x, y, "局状态读取中…", FONT.GRAY);
-    else if (!rs.active) ui.text(x, y, "当前无进行中的幸存者局", FONT.GRAY);
+    else if (!rs.active) ui.text(x, y, "无进行局（请用幸存者角色登录）", FONT.GRAY);
     else ui.text(x, y, `局内：Lv${rs.level} 层${rs.floor} 甲片${rs.shell}/海贝${rs.shellfish}/饼干${rs.cookie} [${rs.phase}]`, FONT.WHITE);
-    y += 20;
-    if (this.item(x, y, "【 开一局空白幸存者 】", "surv-start", FONT.GREEN)) this.host.survivorStart();
-    if (this.item(x + 200, y, "【 开战前放弃 】", "surv-abandon", FONT.RED)) this.host.survivorAbandon();
-    y += 24;
+    y += 22;
+    ui.text(x, y, "入口：幸存者角色登录；放弃请在战斗区对话 NPC。", FONT.GRAY); y += 20;
     ui.text(x, y, "升级费 = 22+7×(目标Lv−1)；不可跳级。", FONT.GRAY); y += 20;
     const items = this.unlockItems;
     if (!items) ui.text(x, y, "强化目录读取中…", FONT.GRAY);

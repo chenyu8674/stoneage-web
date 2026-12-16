@@ -313,8 +313,9 @@ export class CharSelectScreen implements Screen {
       const c = this.app.chars[k], px = i * 304 + ix;
       if (c) {
         ui.image(c.face, 169 + px, 84 + iy);
-        const w = measure(c.name);
-        ui.text(93 + px + (144 - w) / 2, 127 + iy, c.name, FONT.WHITE);
+        const label = c.survivor ? `${c.name}·幸存` : c.name;
+        const w = measure(label);
+        ui.text(93 + px + (144 - w) / 2, 127 + iy, label, c.survivor ? FONT.AQUA : FONT.WHITE);
         num(ui, 104 + px, 152 + iy, c.level, 3);
         num(ui, 104 + px, 174 + iy, c.hp, 3);
         num(ui, 104 + px, 196 + iy, c.atk, 3);
@@ -331,13 +332,40 @@ export class CharSelectScreen implements Screen {
         if (ui.hovered(`del${i}`)) ui.bottomLine = "删除这个人物。";
       } else if (k < this.app.maxChars) {
 
-        if (ui.button(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy, `new${i}`)) this.app.go(new MakeSelectScreen(this.app));
+        if (ui.button(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy, `new${i}`)) this.app.go(new MakeTypeScreen(this.app));
         if (ui.hovered(`new${i}`)) ui.bottomLine = "制作新的人物。";
       }
     }
     if (ui.button(CG.CHR_SEL_BACK_BTN, 320 + ix, 432 + iy, "back")) this.app.go(new LineScreen(this.app));
     if (ui.hovered("back")) ui.bottomLine = "回到线路选择。";
     ui.text(8, 8, this.app.lineName, FONT.YELLOW);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 创建角色 0：选择普通 / 幸存者（建角分型；已有角色一律普通）
+
+export class MakeTypeScreen implements Screen {
+  private app: App;
+  constructor(app: App) { this.app = app; }
+
+  frame() {
+    const ui = this.app.ui;
+    ui.box(0, 0, VIEW_W, 600, "rgba(0,0,0,0.55)", true);
+    ui.text(VIEW_W / 2 - 100, 160, "选择角色类型", FONT.YELLOW);
+    ui.text(VIEW_W / 2 - 180, 200, "普通角色：大地图冒险。幸存者：固定地图区循环闯关。", FONT.WHITE);
+    if (ui.textButton(VIEW_W / 2 - 80, 260, "    普通角色    ", FONT.GREEN, "type-normal")) {
+      this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: false }));
+    }
+    if (ui.textButton(VIEW_W / 2 - 80, 300, "    幸存者角色  ", FONT.AQUA, "type-surv")) {
+      this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: true }));
+    }
+    if (ui.textButton(VIEW_W / 2 - 80, 360, "    返　　回    ", FONT.WHITE, "type-back")) {
+      this.app.go(new CharSelectScreen(this.app));
+    }
+    if (ui.hovered("type-normal")) ui.bottomLine = "在大地图游玩；不能进入幸存者地图区。";
+    if (ui.hovered("type-surv")) ui.bottomLine = "登录即进入幸存者固定地图区；无法进入大地图。";
+    if (ui.hovered("type-back")) ui.bottomLine = "回到角色选择。";
   }
 }
 
@@ -350,7 +378,7 @@ const SEL_POS = [[305, 290], [240, 360], [410, 500], [330, 400], [200, 240], [48
 const SEL_HIT = [[-32, -56, 63, 65], [-21, -72, 42, 88], [-19, -78, 38, 94], [-20, -67, 41, 80], [-30, -80, 60, 100], [-36, -84, 72, 100],
   [-30, -51, 59, 64], [-19, -77, 40, 88], [-18, -72, 34, 83], [-22, -72, 43, 89], [-18, -78, 35, 90], [-20, -76, 40, 90]];
 
-interface MakeState { body: number; color: number[]; dir: number[]; }
+interface MakeState { body: number; color: number[]; dir: number[]; survivor: boolean; }
 
 export class MakeSelectScreen implements Screen {
   private app: App;
@@ -359,7 +387,7 @@ export class MakeSelectScreen implements Screen {
   private selected = -1;
   constructor(app: App, state?: MakeState) {
     this.app = app;
-    this.state = state ?? { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0) };
+    this.state = state ?? { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: false };
     this.actors = SEL_SPRITES.map((s, i) => new Actor({ id: i, kind: "player", name: "", sprite: s, x: 0, y: 0, dir: 0 }));
   }
 
@@ -377,8 +405,8 @@ export class MakeSelectScreen implements Screen {
     }
     if (this.selected < 0) {
       ui.bottomLine = "请选择一个人物。";
-      if (ui.button(CG.CHR_MAKE_BACK_BTN, 64 + MID_X, 520, "back")) this.app.go(new CharSelectScreen(this.app));
-      if (ui.hovered("back")) ui.bottomLine = "回到前一个画面。";
+      if (ui.button(CG.CHR_MAKE_BACK_BTN, 64 + MID_X, 520, "back")) this.app.go(new MakeTypeScreen(this.app));
+      if (ui.hovered("back")) ui.bottomLine = "回到选择角色类型。";
       return;
     }
     // selCharGraColorWin：(496, 41) 的 2×3 窗口，800×600 下修正为 (656, 101)
@@ -493,7 +521,11 @@ export class MakeEditScreen implements Screen {
     if (this.app.chars.some((c) => c.name === name)) return this.app.message("已经有同名的人物存在了！");
     if (/\s/.test(this.nameBox.value) || /\s/.test(name)) return this.app.message("名字里面不可以有空白！");
     st.name = name;
-    this.app.go(new HomeTownScreen(this.app, this.make, st, this.face));
+    if (this.make.survivor) {
+      this.app.go(new HomeTownScreen(this.app, this.make, st, this.face, true));
+    } else {
+      this.app.go(new HomeTownScreen(this.app, this.make, st, this.face, false));
+    }
   }
 }
 
@@ -512,13 +544,22 @@ export class HomeTownScreen implements Screen {
   private make: MakeState;
   private st: EditState;
   private face: number;
+  private survivor: boolean;
   private busy = false;
-  constructor(app: App, make: MakeState, st: EditState, face: number) {
-    this.app = app; this.make = make; this.st = st; this.face = face;
+  constructor(app: App, make: MakeState, st: EditState, face: number, survivor = false) {
+    this.app = app; this.make = make; this.st = st; this.face = face; this.survivor = survivor;
+  }
+
+  enter() {
+    if (this.survivor) this.create(0);
   }
 
   frame() {
     const ui = this.app.ui;
+    if (this.survivor) {
+      ui.text(VIEW_W / 2 - 80, 280, "正在创建幸存者角色…", FONT.YELLOW);
+      return;
+    }
     ui.image(CG.CHR_MAKE_SEL2_BG, VIEW_W / 2, 300);
     let hot = -1;
     for (let i = 0; i < 4; i++) {
@@ -546,6 +587,7 @@ export class HomeTownScreen implements Screen {
       t: "CharCreate", name: st.name, sprite: SEL_SPRITES[body] + this.make.color[body] * 5, face: this.face,
       vital: st.stat[0], str: st.stat[1], tgh: st.stat[2], dex: st.stat[3],
       earth: st.attr[0], water: st.attr[1], fire: st.attr[2], wind: st.attr[3], hometown: town,
+      survivor: !!this.survivor,
     });
     const r = await net.once("CharCreateResult");
     this.busy = false;
