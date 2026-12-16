@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,6 +21,8 @@ var (
 	ErrBadLogin = errors.New("账号或密码错误")
 	ErrMailFull = errors.New("信箱满了")
 	ErrNoSecret = errors.New("这个账号没有设定安全码")
+	// ErrInsufficientBadge 是 SpendSurvivorBadge 时幸存徽章不足
+	ErrInsufficientBadge = errors.New("幸存徽章不足")
 )
 
 type Account struct {
@@ -115,7 +118,22 @@ type Store interface {
 	PutKV(ctx context.Context, key, value string) error
 	PutMail(ctx context.Context, to int64, body string) error
 	TakeMails(ctx context.Context, to int64) ([]string, error)
+	// 幸存者账号 meta（独立表；不进 characters / SaveProgress）
+	GetAccountMeta(ctx context.Context, accountID int64) (AccountMeta, error)
+	AddSurvivorBadge(ctx context.Context, accountID int64, amount int) (AccountMeta, error)
+	SpendSurvivorBadge(ctx context.Context, accountID int64, amount int) (AccountMeta, error)
+	GetUnlockLv(ctx context.Context, accountID int64, key string) (int, error)
+	SetUnlockLv(ctx context.Context, accountID int64, key string, lv int) error
 	Close() error
+}
+
+// AccountMeta 是账号层幸存者资料（跨角色共享）。Unlocks 的 key 为强化标的 ID，值为当前等级（从 0 起）。
+type AccountMeta struct {
+	AccountID   int64
+	Badge       int            // 幸存徽章
+	Unlocks     map[string]int // 局外强化等级
+	ClaimedWins int            // 本局已确认领奖的最高轮（可选；0 表示无）
+	BestWins    int            // 历史最高已确认胜轮
 }
 
 // DengonKeep 是 DENGONFILELINENUM：每块传言板保留的留言数（档案是 1000 行的环）。
@@ -194,6 +212,14 @@ var migrations = []string{
 	`ALTER TABLE characters ADD COLUMN luck_time INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE accounts ADD COLUMN secret BLOB NOT NULL DEFAULT X''`,
 	`ALTER TABLE characters ADD COLUMN trans_eq INTEGER NOT NULL DEFAULT 0`,
+	// 幸存者账号 meta：徽章与局外强化；独立表，不改 characters / SaveProgress
+	`CREATE TABLE IF NOT EXISTS account_meta (
+		account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
+		badge INTEGER NOT NULL DEFAULT 0,
+		unlocks TEXT NOT NULL DEFAULT '{}',
+		claimed_wins INTEGER NOT NULL DEFAULT 0,
+		best_wins INTEGER NOT NULL DEFAULT 0
+	)`,
 }
 
 // OpenSQLite 打开（必要时创建）数据库文件。
@@ -585,5 +611,118 @@ func (s *sqliteStore) GetKV(ctx context.Context, key string) (string, error) {
 
 func (s *sqliteStore) PutKV(ctx context.Context, key, value string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// SaveProgressCols 是 SaveProgress 写入的列集合（冻结对照用；幸存者改动不得增删）。
+const SaveProgressCols = "level,exp,dp,charm,hp,mp,points,vital,str,tgh,dex,earth,water,fire,wind,trans,gold,items,elder,savepoints,fame,pool,endevent,nowevent,pets,magic,addexp,pig,addressbook,family,luck,luck_time,trans_eq"
+
+func emptyUnlocks() map[string]int { return map[string]int{} }
+
+func decodeUnlocks(raw string) map[string]int {
+	out := emptyUnlocks()
+	if raw == "" || raw == "{}" {
+		return out
+	}
+	_ = json.Unmarshal([]byte(raw), &out)
+	if out == nil {
+		return emptyUnlocks()
+	}
+	return out
+}
+
+func encodeUnlocks(m map[string]int) string {
+	if m == nil {
+		m = emptyUnlocks()
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func (s *sqliteStore) ensureAccountMeta(ctx context.Context, accountID int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO account_meta(account_id, badge, unlocks, claimed_wins, best_wins) VALUES(?, 0, '{}', 0, 0)`, accountID)
+	return err
+}
+
+func (s *sqliteStore) scanAccountMeta(ctx context.Context, accountID int64) (AccountMeta, error) {
+	var m AccountMeta
+	var unlocks string
+	err := s.db.QueryRowContext(ctx, `SELECT account_id, badge, unlocks, claimed_wins, best_wins FROM account_meta WHERE account_id = ?`, accountID).
+		Scan(&m.AccountID, &m.Badge, &unlocks, &m.ClaimedWins, &m.BestWins)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccountMeta{AccountID: accountID, Unlocks: emptyUnlocks()}, nil
+	}
+	if err != nil {
+		return AccountMeta{}, err
+	}
+	m.Unlocks = decodeUnlocks(unlocks)
+	return m, nil
+}
+
+func (s *sqliteStore) GetAccountMeta(ctx context.Context, accountID int64) (AccountMeta, error) {
+	if err := s.ensureAccountMeta(ctx, accountID); err != nil {
+		return AccountMeta{}, err
+	}
+	return s.scanAccountMeta(ctx, accountID)
+}
+
+func (s *sqliteStore) AddSurvivorBadge(ctx context.Context, accountID int64, amount int) (AccountMeta, error) {
+	if amount < 0 {
+		return AccountMeta{}, fmt.Errorf("AddSurvivorBadge: amount 不能为负")
+	}
+	if err := s.ensureAccountMeta(ctx, accountID); err != nil {
+		return AccountMeta{}, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE account_meta SET badge = badge + ? WHERE account_id = ?`, amount, accountID); err != nil {
+		return AccountMeta{}, err
+	}
+	return s.scanAccountMeta(ctx, accountID)
+}
+
+func (s *sqliteStore) SpendSurvivorBadge(ctx context.Context, accountID int64, amount int) (AccountMeta, error) {
+	if amount < 0 {
+		return AccountMeta{}, fmt.Errorf("SpendSurvivorBadge: amount 不能为负")
+	}
+	if err := s.ensureAccountMeta(ctx, accountID); err != nil {
+		return AccountMeta{}, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE account_meta SET badge = badge - ? WHERE account_id = ? AND badge >= ?`, amount, accountID, amount)
+	if err != nil {
+		return AccountMeta{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		m, _ := s.scanAccountMeta(ctx, accountID)
+		return m, ErrInsufficientBadge
+	}
+	return s.scanAccountMeta(ctx, accountID)
+}
+
+func (s *sqliteStore) GetUnlockLv(ctx context.Context, accountID int64, key string) (int, error) {
+	m, err := s.GetAccountMeta(ctx, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return m.Unlocks[key], nil
+}
+
+func (s *sqliteStore) SetUnlockLv(ctx context.Context, accountID int64, key string, lv int) error {
+	if key == "" {
+		return fmt.Errorf("SetUnlockLv: key 为空")
+	}
+	if lv < 0 {
+		return fmt.Errorf("SetUnlockLv: lv 不能为负")
+	}
+	if err := s.ensureAccountMeta(ctx, accountID); err != nil {
+		return err
+	}
+	m, err := s.scanAccountMeta(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	m.Unlocks[key] = lv
+	_, err = s.db.ExecContext(ctx, `UPDATE account_meta SET unlocks = ? WHERE account_id = ?`, encodeUnlocks(m.Unlocks), accountID)
 	return err
 }
