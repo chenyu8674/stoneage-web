@@ -804,10 +804,15 @@ func (s *session) createChar(ctx context.Context, m *proto.CharCreate) {
 		h := data.Hometowns[m.Hometown]
 		floor, x, y = h.Floor, h.X, h.Y
 	}
+	statSum := m.Vital + m.Str + m.Tgh + m.Dex
+	points := data.MaxStatPoints - statSum
+	if points < 0 {
+		points = 0
+	}
 	c, err := st.CreateCharacter(ctx, store.Character{AccountID: s.account.ID, Name: name, Sprite: m.Sprite, Level: 1,
 		Hometown: hometown, Floor: floor, X: x, Y: y, Face: m.Face,
 		Vital: m.Vital, Str: m.Str, Tgh: m.Tgh, Dex: m.Dex, Earth: m.Earth, Water: m.Water, Fire: m.Fire, Wind: m.Wind,
-		Charm: data.InitialCharm, Survivor: m.Survivor})
+		Points: points, Charm: data.InitialCharm, Survivor: m.Survivor})
 	if errors.Is(err, store.ErrExists) {
 		reply("名字已被使用")
 		return

@@ -2,7 +2,7 @@
 //   输入账号密码（idPasswordProc / inputIdPassword）
 //   选择大区与线路（titleProc / selectGroup / selectServer）
 //   角色选择（selectCharacterProc）
-//   创建角色：选形象与颜色（selCharGraNo / selCharGraColorWin）→ 设定（editCharParam）→ 出生地（selHomeTown）
+//   创建角色：角色选择上弹类型对话框 → 选形象与颜色 → 起名后直接进游戏（属性点进游戏内分配）
 // 原版 640×480 坐标的画面统一加 OFFSET_640 放到 800×600 中央。
 
 import { md5 } from "./md5.ts";
@@ -292,6 +292,7 @@ let charPage = 0;
 
 export class CharSelectScreen implements Screen {
   private app: App;
+  private typeDlg = false;
   constructor(app: App) { this.app = app; }
 
   frame() {
@@ -332,13 +333,44 @@ export class CharSelectScreen implements Screen {
         if (ui.hovered(`del${i}`)) ui.bottomLine = "删除这个人物。";
       } else if (k < this.app.maxChars) {
 
-        if (ui.button(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy, `new${i}`)) this.app.go(new MakeTypeScreen(this.app));
+        if (ui.button(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy, `new${i}`)) this.typeDlg = true;
         if (ui.hovered(`new${i}`)) ui.bottomLine = "制作新的人物。";
       }
     }
     if (ui.button(CG.CHR_SEL_BACK_BTN, 320 + ix, 432 + iy, "back")) this.app.go(new LineScreen(this.app));
     if (ui.hovered("back")) ui.bottomLine = "回到线路选择。";
     ui.text(8, 8, this.app.lineName, FONT.YELLOW);
+    if (this.typeDlg) this.drawTypeDlg();
+  }
+
+  /** 叠在角色选择画面上的类型对话框（普通 / 幸存者） */
+  private drawTypeDlg() {
+    const ui = this.app.ui;
+    ui.hitBox(0, 0, VIEW_W, VIEW_H, "type-block", false);
+    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.35)", true);
+    const W = 5, H = 5;
+    const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    ui.window(wx, wy, W, H, "type-wnd");
+    ui.box(wx + 18, wy + 14, wx + W * 64 - 18, wy + H * 48 - 14, "rgba(0,0,0,0.45)", true);
+    const title = "选择角色类型";
+    ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
+    ui.text(wx + 28, wy + 56, "普通：大地图冒险", FONT.WHITE);
+    ui.text(wx + 28, wy + 76, "幸存：固定地图区循环闯关", FONT.WHITE);
+    const cx = wx + 70;
+    if (ui.textButton(cx, wy + 110, "    普通角色    ", FONT.YELLOW, "type-normal")) {
+      this.typeDlg = false;
+      this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: false }));
+    }
+    if (ui.textButton(cx, wy + 140, "    幸存者角色  ", FONT.YELLOW, "type-surv")) {
+      this.typeDlg = false;
+      this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: true }));
+    }
+    if (ui.textButton(cx, wy + 180, "    回上一页    ", FONT.YELLOW, "type-back")) {
+      this.typeDlg = false;
+    }
+    if (ui.hovered("type-normal")) ui.bottomLine = "在大地图游玩；不能进入幸存者地图区。";
+    if (ui.hovered("type-surv")) ui.bottomLine = "登录即进入幸存者固定地图区；无法进入大地图。";
+    if (ui.hovered("type-back")) ui.bottomLine = "关闭类型选择。";
   }
 }
 
@@ -394,10 +426,18 @@ export class MakeSelectScreen implements Screen {
   private state: MakeState;
   private actors: Actor[];
   private selected = -1;
+  private nameDlg = false;
+  private nameBox: InputBox | null = null;
+  private busy = false;
+  private msgOpen = false;
   constructor(app: App, state?: MakeState) {
     this.app = app;
     this.state = state ?? { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: false };
     this.actors = SEL_SPRITES.map((s, i) => new Actor({ id: i, kind: "player", name: "", sprite: s, x: 0, y: 0, dir: 0 }));
+  }
+
+  leave() {
+    this.closeNameDlg();
   }
 
   frame(now: number) {
@@ -407,15 +447,19 @@ export class MakeSelectScreen implements Screen {
       const [bx, by] = SEL_POS[i], x = bx + MID_X, y = by, [hx, hy, hw, hh] = SEL_HIT[i], a = this.actors[i];
       a.sprite = SEL_SPRITES[i] + st.color[i] * 5;
       a.dir = st.dir[i];
-      const hot = this.selected < 0 && ui.hitBox(x + hx, y + hy, x + hx + hw, y + hy + hh, `chr${i}`, false);
+      const hot = !this.nameDlg && this.selected < 0 && ui.hitBox(x + hx, y + hy, x + hx + hw, y + hy + hh, `chr${i}`, false);
       if (this.selected === i) ui.box(x + hx, y + hy, x + hx + hw, y + hy + hh, SYS.AQUA, false);
       ui.actor(a, x, y, now, hot || this.selected === i);
       if (hot && ui.clicked(`chr${i}`)) this.selected = i;
     }
+    if (this.nameDlg) {
+      this.drawNameDlg();
+      return;
+    }
     if (this.selected < 0) {
       ui.bottomLine = "请选择一个人物。";
-      if (ui.button(CG.CHR_MAKE_BACK_BTN, 64 + MID_X, 520, "back")) this.app.go(new MakeTypeScreen(this.app));
-      if (ui.hovered("back")) ui.bottomLine = "回到选择角色类型。";
+      if (ui.button(CG.CHR_MAKE_BACK_BTN, 64 + MID_X, 520, "back")) this.app.go(new CharSelectScreen(this.app));
+      if (ui.hovered("back")) ui.bottomLine = "回到角色选择。";
       return;
     }
     // selCharGraColorWin：(496, 41) 的 2×3 窗口，800×600 下修正为 (656, 101)
@@ -425,13 +469,95 @@ export class MakeSelectScreen implements Screen {
     const hints = ["决定目前所选择的人物。", "改变人物的颜色。", "转动人物的方向。", "回到选择人物的画面。"];
     items.forEach((t, k) => {
       if (ui.textButton(wx + 22, wy + k * 22 + 32, t, FONT.YELLOW, `menu${k}`)) {
-        if (k === 0) { st.body = i; this.app.go(new MakeEditScreen(this.app, st)); }
+        if (k === 0) { st.body = i; this.openNameDlg(); }
         if (k === 1) st.color[i] = (st.color[i] + 1) % 4;
         if (k === 2) st.dir[i] = (st.dir[i] + 1) % 8;
         if (k === 3) this.selected = -1;
       }
       if (ui.hovered(`menu${k}`)) ui.bottomLine = hints[k];
     });
+  }
+
+  /** 选好形象后只起名：属性点进游戏后再加（状态窗口 Points） */
+  private openNameDlg() {
+    this.closeNameDlg();
+    this.nameDlg = true;
+    const x = (VIEW_W - 5 * 64) / 2, y = (600 - 3 * 48) / 2;
+    this.nameBox = new InputBox(this.app.canvas, x + 120, y + 70, 160, 16, { maxLength: 8 });
+    this.nameBox.el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); void this.submitName(); }
+      if (e.key === "Escape") { e.preventDefault(); this.closeNameDlg(); }
+    });
+    setTimeout(() => this.nameBox?.focus(), 0);
+  }
+
+  private closeNameDlg() {
+    this.nameBox?.remove();
+    this.nameBox = null;
+    this.nameDlg = false;
+    this.msgOpen = false;
+  }
+
+  private say(text: string) {
+    if (this.nameBox) this.nameBox.el.style.display = "none";
+    this.msgOpen = true;
+    this.app.message(text, () => {
+      this.msgOpen = false;
+      if (this.nameBox) this.nameBox.el.style.display = "";
+      this.nameBox?.focus();
+    });
+  }
+
+  private drawNameDlg() {
+    const ui = this.app.ui;
+    ui.hitBox(0, 0, VIEW_W, VIEW_H, "name-block", false);
+    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.45)", true);
+    if (this.msgOpen) return;
+    const W = 5, H = 3;
+    const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    ui.window(wx, wy, W, H, "name-wnd");
+    ui.box(wx + 18, wy + 14, wx + W * 64 - 18, wy + H * 48 - 14, "rgba(0,0,0,0.45)", true);
+    const title = "请输入名字";
+    ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
+    ui.text(wx + 36, wy + 70, "名　字", FONT.WHITE);
+    ui.box(wx + 116, wy + 68, wx + 280, wy + 88, "rgba(255,255,255,0.35)", false);
+    if (ui.hitBox(wx + 116, wy + 68, wx + 280, wy + 88, "name-focus", false) && ui.clicked("name-focus")) this.nameBox?.focus();
+    ui.text(wx + 36, wy + 100, "属性点进游戏后在状态窗口分配", FONT.GRAY);
+    if (ui.textButton(wx + 70, wy + 118, "    开　始    ", FONT.YELLOW, "name-ok")) void this.submitName();
+    if (ui.textButton(wx + 190, wy + 118, "    取　消    ", FONT.AQUA, "name-cancel")) this.closeNameDlg();
+    if (ui.hovered("name-ok")) ui.bottomLine = "创建人物并进入游戏。";
+    if (ui.hovered("name-cancel")) ui.bottomLine = "回到选择人物。";
+  }
+
+  private async submitName() {
+    const net = this.app.net;
+    if (this.busy || !net || !this.nameBox) return;
+    const name = this.nameBox.value.trim();
+    if (!name) return this.say("没有输入名字！");
+    if (this.app.chars.some((c) => c.name === name)) return this.say("已经有同名的人物存在了！");
+    if (/\s/.test(this.nameBox.value) || /\s/.test(name)) return this.say("名字里面不可以有空白！");
+    const body = this.state.body;
+    if (body < 0) return this.say("请先选择人物形象！");
+    const face = CG.CHR_MAKE_FACE + body * 100 + this.state.color[body] * 25;
+    this.busy = true;
+    if (this.nameBox) this.nameBox.el.style.display = "none";
+    try {
+      net.send({
+        t: "CharCreate", name, sprite: SEL_SPRITES[body] + this.state.color[body] * 5, face,
+        vital: 0, str: 0, tgh: 0, dex: 0,
+        earth: 0, water: 0, fire: 0, wind: 0, hometown: 0,
+        survivor: !!this.state.survivor,
+      });
+      const r = await net.once("CharCreateResult");
+      if (!r.ok) { this.say(r.message); return; }
+      await net.once("CharListResult");
+      this.closeNameDlg();
+      this.app.enterGame(r.id);
+    } catch (e) {
+      this.say((e as Error).message);
+    } finally {
+      this.busy = false;
+    }
   }
 }
 

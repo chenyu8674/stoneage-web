@@ -60,6 +60,8 @@ func (o NewCharOption) Validate() error {
 		}
 	}
 	switch {
+	case asum == 0:
+		// 允许建角时暂不分配四属性，进游戏后再点（与基本状态 Points 配套）
 	case asum != MaxAttrPoints:
 		return errors.New("属性点数必须正好分配 10 点")
 	case cnt > 2:
