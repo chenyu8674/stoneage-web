@@ -298,11 +298,6 @@ export class CharSelectScreen implements Screen {
   frame() {
     const ui = this.app.ui, ix = OX, iy = OY;
     ui.image(CG.CHR_SEL_BG, VIEW_W / 2, 300);
-    // 类型对话框打开时：不画人物名字/属性数字（它们走 2D overlay，会盖在 WebGL 九宫格窗上）
-    if (this.typeDlg) {
-      this.drawTypeDlg();
-      return;
-    }
     const pages = Math.max(1, Math.ceil(Math.max(this.app.maxChars, this.app.chars.length) / 2));
     charPage = Math.min(charPage, pages - 1);
     if (pages > 1) {
@@ -312,7 +307,6 @@ export class CharSelectScreen implements Screen {
       if (ui.hovered("chr-prev") || ui.hovered("chr-next")) ui.bottomLine = "翻到别的角色位。";
       const label = `角色位 第 ${charPage + 1} / ${pages} 页`;
       ui.text(VIEW_W / 2 - measure(label) / 2, iy - 30, label, FONT.YELLOW);
-
     }
     for (let i = 0; i < 2; i++) {
       const k = charPage * 2 + i;
@@ -331,49 +325,60 @@ export class CharSelectScreen implements Screen {
         num(ui, 188 + px, 262 + iy, c.dp, 8);
         c.attrs.forEach((a, j) => attrBar(ui, 208 + px, 177 + j * 22 + iy, a, ATTR_COLORS[j]));
         num(ui, 156 + px, 284 + iy, Math.min(c.logins, 9999), 4);
-        if (ui.button(CG.CHR_SEL_LOGIN_BTN, 100 + px, 342 + iy, `login${i}`)) this.app.enterGame(c.id);
-        if (ui.button(CG.CHR_SEL_DEL_BTN, 230 + px, 342 + iy, `del${i}`))
-          this.app.confirm(`确定要删除「${c.name}」吗？`, (yes) => { if (yes) this.app.net?.send({ t: "CharDelete", id: c.id }); });
-        if (ui.hovered(`login${i}`)) ui.bottomLine = "用这个人物进行游戏。";
-        if (ui.hovered(`del${i}`)) ui.bottomLine = "删除这个人物。";
+        if (!this.typeDlg) {
+          if (ui.button(CG.CHR_SEL_LOGIN_BTN, 100 + px, 342 + iy, `login${i}`)) this.app.enterGame(c.id);
+          if (ui.button(CG.CHR_SEL_DEL_BTN, 230 + px, 342 + iy, `del${i}`))
+            this.app.confirm(`确定要删除「${c.name}」吗？`, (yes) => { if (yes) this.app.net?.send({ t: "CharDelete", id: c.id }); });
+          if (ui.hovered(`login${i}`)) ui.bottomLine = "用这个人物进行游戏。";
+          if (ui.hovered(`del${i}`)) ui.bottomLine = "删除这个人物。";
+        } else {
+          // 对话框打开时仍画按钮图，但不接点击（由 type-block 挡住）
+          ui.image(CG.CHR_SEL_LOGIN_BTN, 100 + px, 342 + iy);
+          ui.image(CG.CHR_SEL_DEL_BTN, 230 + px, 342 + iy);
+        }
       } else if (k < this.app.maxChars) {
-
-        if (ui.button(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy, `new${i}`)) this.typeDlg = true;
-        if (ui.hovered(`new${i}`)) ui.bottomLine = "制作新的人物。";
+        if (this.typeDlg) {
+          ui.image(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy);
+        } else {
+          if (ui.button(CG.CHR_SEL_NEW_BTN, 160 + px, 342 + iy, `new${i}`)) this.typeDlg = true;
+          if (ui.hovered(`new${i}`)) ui.bottomLine = "制作新的人物。";
+        }
       }
     }
-    if (ui.button(CG.CHR_SEL_BACK_BTN, 320 + ix, 432 + iy, "back")) this.app.go(new LineScreen(this.app));
-    if (ui.hovered("back")) ui.bottomLine = "回到线路选择。";
+    if (!this.typeDlg) {
+      if (ui.button(CG.CHR_SEL_BACK_BTN, 320 + ix, 432 + iy, "back")) this.app.go(new LineScreen(this.app));
+      if (ui.hovered("back")) ui.bottomLine = "回到线路选择。";
+    } else {
+      ui.image(CG.CHR_SEL_BACK_BTN, 320 + ix, 432 + iy);
+    }
     ui.text(8, 8, this.app.lineName, FONT.YELLOW);
+    // 保留已有角色显示，对话框用顶层遮罩盖住重叠的属性字
+    if (this.typeDlg) this.drawTypeDlg();
   }
 
-  /** 叠在角色选择画面上的类型对话框（普通 / 幸存者） */
+  /** 叠在角色选择画面上的类型对话框（普通 / 幸存者）；顶层绘制，不清空角色面板 */
   private drawTypeDlg() {
     const ui = this.app.ui;
-    // 保险：清掉本帧已登记的 overlay 字/框，避免属性数字浮在对话框上
-    ui.texts.length = 0;
-    ui.boxes.length = 0;
     ui.hitBox(0, 0, VIEW_W, VIEW_H, "type-block", false);
-    // 遮罩加厚，挡住选角底图上印好的「等级/耐久力」等标签透进对话框
-    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.55)", true);
+    ui.topBox(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.45)", true);
     const W = 5, H = 5;
     const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     ui.window(wx, wy, W, H, "type-wnd");
-    ui.box(wx + 12, wy + 10, wx + W * 64 - 12, wy + H * 48 - 10, "rgba(0,0,0,0.88)", true);
+    ui.topBox(wx + 12, wy + 10, wx + W * 64 - 12, wy + H * 48 - 10, "rgba(0,0,0,0.88)", true);
     const title = "选择角色类型";
-    ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
-    ui.text(wx + 28, wy + 56, "普通：大地图冒险", FONT.WHITE);
-    ui.text(wx + 28, wy + 76, "幸存：固定地图区循环闯关", FONT.WHITE);
+    ui.topText(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
+    ui.topText(wx + 28, wy + 56, "普通：大地图冒险", FONT.WHITE);
+    ui.topText(wx + 28, wy + 76, "幸存：固定地图区循环闯关", FONT.WHITE);
     const cx = wx + 70;
-    if (ui.textButton(cx, wy + 110, "    普通角色    ", FONT.YELLOW, "type-normal")) {
+    if (ui.topTextButton(cx, wy + 110, "    普通角色    ", FONT.YELLOW, "type-normal")) {
       this.typeDlg = false;
       this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: false }));
     }
-    if (ui.textButton(cx, wy + 140, "    幸存者角色  ", FONT.YELLOW, "type-surv")) {
+    if (ui.topTextButton(cx, wy + 140, "    幸存者角色  ", FONT.YELLOW, "type-surv")) {
       this.typeDlg = false;
       this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: true }));
     }
-    if (ui.textButton(cx, wy + 180, "    回上一页    ", FONT.YELLOW, "type-back")) {
+    if (ui.topTextButton(cx, wy + 180, "    回上一页    ", FONT.YELLOW, "type-back")) {
       this.typeDlg = false;
     }
     if (ui.hovered("type-normal")) ui.bottomLine = "在大地图游玩；不能进入幸存者地图区。";
@@ -518,23 +523,21 @@ export class MakeSelectScreen implements Screen {
 
   private drawNameDlg() {
     const ui = this.app.ui;
-    ui.texts.length = 0;
-    ui.boxes.length = 0;
     ui.hitBox(0, 0, VIEW_W, VIEW_H, "name-block", false);
-    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.55)", true);
+    ui.topBox(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.45)", true);
     if (this.msgOpen) return;
     const W = 5, H = 3;
     const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     ui.window(wx, wy, W, H, "name-wnd");
-    ui.box(wx + 12, wy + 10, wx + W * 64 - 12, wy + H * 48 - 10, "rgba(0,0,0,0.88)", true);
+    ui.topBox(wx + 12, wy + 10, wx + W * 64 - 12, wy + H * 48 - 10, "rgba(0,0,0,0.88)", true);
     const title = "请输入名字";
-    ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
-    ui.text(wx + 36, wy + 70, "名　字", FONT.WHITE);
-    ui.box(wx + 116, wy + 68, wx + 280, wy + 88, "rgba(255,255,255,0.35)", false);
+    ui.topText(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
+    ui.topText(wx + 36, wy + 70, "名　字", FONT.WHITE);
+    ui.topBox(wx + 116, wy + 68, wx + 280, wy + 88, "rgba(255,255,255,0.35)", false);
     if (ui.hitBox(wx + 116, wy + 68, wx + 280, wy + 88, "name-focus", false) && ui.clicked("name-focus")) this.nameBox?.focus();
-    ui.text(wx + 36, wy + 100, "属性点进游戏后在状态窗口分配", FONT.GRAY);
-    if (ui.textButton(wx + 70, wy + 118, "    开　始    ", FONT.YELLOW, "name-ok")) void this.submitName();
-    if (ui.textButton(wx + 190, wy + 118, "    取　消    ", FONT.AQUA, "name-cancel")) this.closeNameDlg();
+    ui.topText(wx + 36, wy + 100, "属性点进游戏后在状态窗口分配", FONT.GRAY);
+    if (ui.topTextButton(wx + 70, wy + 118, "    开　始    ", FONT.YELLOW, "name-ok")) void this.submitName();
+    if (ui.topTextButton(wx + 190, wy + 118, "    取　消    ", FONT.AQUA, "name-cancel")) this.closeNameDlg();
     if (ui.hovered("name-ok")) ui.bottomLine = "创建人物并进入游戏。";
     if (ui.hovered("name-cancel")) ui.bottomLine = "回到选择人物。";
   }

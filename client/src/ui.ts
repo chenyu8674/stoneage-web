@@ -69,6 +69,10 @@ export class Ui {
   quads: Quad[] = [];
   texts: Text[] = [];
   boxes: Box[] = [];
+  /** 画在普通文字之上的方框（模态遮罩/对话框底，盖住人物属性数字等 overlay 字） */
+  topBoxes: Box[] = [];
+  /** 画在 topBoxes 之上的文字（对话框标题与选项） */
+  topTexts: Text[] = [];
   pics: Pic[] = [];
   private hits: Hit[] = [];
   private hot = "";     // 上一帧鼠标下最上层的元素
@@ -91,7 +95,7 @@ export class Ui {
     // 点击按按下那一刻的鼠标位置、对照上一帧的热区判定（鼠标移过去立刻按下，也不能漏掉）
     if (this.mouse.clicked) this.hot = this.hitAt(this.mouse.x, this.mouse.y);
     this.clickHot = this.mouse.clicked ? this.hot : "";
-    this.quads = []; this.texts = []; this.boxes = []; this.hits = []; this.pics = [];
+    this.quads = []; this.texts = []; this.boxes = []; this.topBoxes = []; this.topTexts = []; this.hits = []; this.pics = [];
     this.bottomLine = "";
     this.clickSound = false;
     this.interactive.clear();
@@ -108,7 +112,11 @@ export class Ui {
   /** 帧末：算出鼠标下最上层的元素，供下一帧判定悬停与点击 */
   end() {
     this.hot = this.hitAt(this.mouse.x, this.mouse.y);
-    if (this.bottomLine) this.text(8, this.bottomLineY, this.bottomLine, FONT.WHITE);
+    // 有顶层遮罩时，说明文字也要进顶层，否则会被 topBoxes 盖住
+    if (this.bottomLine) {
+      if (this.topBoxes.length) this.topText(8, this.bottomLineY, this.bottomLine, FONT.WHITE);
+      else this.text(8, this.bottomLineY, this.bottomLine, FONT.WHITE);
+    }
     this.bottomLineY = 580;
     if (this.debug) for (const h of this.hits) if (h.id !== "modal-block") this.box(h.x1, h.y1, h.x2, h.y2, "#ff00ff", false);
     this.mouse.clicked = false;
@@ -203,6 +211,33 @@ export class Ui {
     this.boxes.push({ x1, y1, x2, y2, color, fill });
   }
 
+  /** 顶层方框：画在普通文字之后，用来盖住人物属性数字等 */
+  topBox(x1: number, y1: number, x2: number, y2: number, color: string, fill: boolean) {
+    this.topBoxes.push({ x1, y1, x2, y2, color, fill });
+  }
+
+  /** 顶层文字：画在 topBoxes 之后（对话框标题/选项） */
+  topText(x: number, y: number, text: string, color: string, id?: string, size = FONT_SIZE): boolean {
+    if (id) {
+      let x1 = x, w = measure(text, size);
+      if (text.startsWith(" ") || text.endsWith(" ")) {
+        const lead = text.length - text.trimStart().length;
+        const cx = x + (lead * 7 + monoWidth(text.trim()) / 2) * size / 14;
+        w = monoWidth(text) * size / 14;
+        x1 = Math.round(cx - w / 2);
+      }
+      this.hits.push({ id, x1: x1 - 2, y1: y - 2, x2: x1 + w + 2, y2: y + size + 2 });
+      this.interactive.add(id);
+      if (this.hovered(id)) this.topBox(x1 - 3, y - 4, x1 + w + 2, y + size + 4, boxColor(), false);
+    }
+    this.topTexts.push({ x, y, text, color, size });
+    return id ? this.clicked(id) : false;
+  }
+
+  topTextButton(x: number, y: number, text: string, color: string, id: string): boolean {
+    return this.topText(x, y, text, color, id);
+  }
+
   /** MakeWindowDisp：原版九宫格窗口（CG_WND_G_0 = 26001 起 9 张 64×48），sizeX × sizeY 格 */
   window(x: number, y: number, sizeX: number, sizeY: number, id?: string) {
     const base = 26001;
@@ -265,20 +300,19 @@ export function fitOverlay(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
   ctx.setTransform(canvas.width / VIEW_W, 0, 0, canvas.height / VIEW_H, 0, 0);
 }
 
-/** 把界面的文字与方框画到 2D 覆盖层。原版是字右下错开 1 像素的黑影；放大后错开的黑影在浅色背景上看起来像重影，
- * 这里改成一圈贴着字的深色描边（四周一样粗），字形不偏、浅色地面上也清楚 */
-export function drawOverlay(ctx: CanvasRenderingContext2D, ui: Ui) {
-  ctx.imageSmoothingEnabled = false;
-  for (const p of ui.pics) ctx.drawImage(p.canvas, p.x, p.y);
-  for (const b of ui.boxes) {
+function drawBoxes(ctx: CanvasRenderingContext2D, boxes: Box[]) {
+  for (const b of boxes) {
     if (b.fill) { ctx.fillStyle = b.color; ctx.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); }
     else { ctx.strokeStyle = b.color; ctx.lineWidth = 1; ctx.strokeRect(b.x1 + 0.5, b.y1 + 0.5, b.x2 - b.x1 - 1, b.y2 - b.y1 - 1); }
   }
+}
+
+function drawTexts(ctx: CanvasRenderingContext2D, texts: Text[]) {
   // 字的位置：原版是宋体（半角 7 像素、全角 14 像素等宽，字身贴着 y 往下 14 像素），界面的数字靠 padStart 补空格对齐。
   // 换成黑体后宽度不等宽、字身也偏低，所以：垂直用字身中线（y + 字高/2）对齐；前后补了空格的字串，
   // 按宋体等宽时那段字的中点放（数字栏、选单项目才对得齐），其余照原样
   ctx.textBaseline = "middle";
-  for (const t of ui.texts) {
+  for (const t of texts) {
     const size = t.size ?? FONT_SIZE;
     ctx.font = `${size}px ${FONT_FAMILY}`;
     let x = t.x, text = t.text, align = t.align ?? "left";
@@ -296,6 +330,18 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, ui: Ui) {
     ctx.fillStyle = t.color;
     ctx.fillText(text, x, y);
   }
+}
+
+/** 把界面的文字与方框画到 2D 覆盖层。原版是字右下错开 1 像素的黑影；放大后错开的黑影在浅色背景上看起来像重影，
+ * 这里改成一圈贴着字的深色描边（四周一样粗），字形不偏、浅色地面上也清楚。
+ * 绘制顺序：pics → boxes → texts → topBoxes → topTexts（顶层用于模态对话框盖住属性字） */
+export function drawOverlay(ctx: CanvasRenderingContext2D, ui: Ui) {
+  ctx.imageSmoothingEnabled = false;
+  for (const p of ui.pics) ctx.drawImage(p.canvas, p.x, p.y);
+  drawBoxes(ctx, ui.boxes);
+  drawTexts(ctx, ui.texts);
+  drawBoxes(ctx, ui.topBoxes);
+  drawTexts(ctx, ui.topTexts);
 }
 
 /**
