@@ -298,6 +298,11 @@ export class CharSelectScreen implements Screen {
   frame() {
     const ui = this.app.ui, ix = OX, iy = OY;
     ui.image(CG.CHR_SEL_BG, VIEW_W / 2, 300);
+    // 类型对话框打开时不登记人物名字/属性数字等 overlay 文字，否则会盖在九宫格窗口上
+    if (this.typeDlg) {
+      this.drawTypeDlg();
+      return;
+    }
     const pages = Math.max(1, Math.ceil(Math.max(this.app.maxChars, this.app.chars.length) / 2));
     charPage = Math.min(charPage, pages - 1);
     if (pages > 1) {
@@ -340,7 +345,6 @@ export class CharSelectScreen implements Screen {
     if (ui.button(CG.CHR_SEL_BACK_BTN, 320 + ix, 432 + iy, "back")) this.app.go(new LineScreen(this.app));
     if (ui.hovered("back")) ui.bottomLine = "回到线路选择。";
     ui.text(8, 8, this.app.lineName, FONT.YELLOW);
-    if (this.typeDlg) this.drawTypeDlg();
   }
 
   /** 叠在角色选择画面上的类型对话框（普通 / 幸存者） */
