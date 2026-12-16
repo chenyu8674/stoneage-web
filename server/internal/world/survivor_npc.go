@@ -27,13 +27,14 @@ func (w *World) spawnSurvivorLayerNPCs(e *entity) {
 	}
 	switch phase {
 	case RunPhasePrep:
-		w.addSurvivorNPC(SurvivorPrepFloor, survivorSpawnX+3, survivorSpawnY, "通往战斗区", survNPCFightGate, 100000)
-		w.addSurvivorNPC(SurvivorFightFloor, survivorSpawnX+3, survivorSpawnY, "返回准备区", survNPCPrepGate, 100000)
-		w.addSurvivorNPC(SurvivorFightFloor, survivorSpawnX-3, survivorSpawnY, "放弃并退局", survNPCAbandon, 100020)
-		// 主敌占位（开战在 S3）；先放可对话提示
-		w.addSurvivorNPC(SurvivorFightFloor, survivorSpawnX, survivorSpawnY-3, "本层挑战（即将开放）", "surv_boss_stub", 100040)
+		// 右下出生 → 左上推进：准备区出口在左上；战斗区入口在右下、主敌在左上
+		w.addSurvivorNPC(SurvivorPrepFloor, survivorGateX, survivorGateY, "通往战斗区", survNPCFightGate, 100000)
+		w.addSurvivorNPC(SurvivorFightFloor, survivorSpawnX-2, survivorSpawnY, "返回准备区", survNPCPrepGate, 100000)
+		w.addSurvivorNPC(SurvivorFightFloor, survivorSpawnX, survivorSpawnY-2, "放弃并退局", survNPCAbandon, 100020)
+		w.addSurvivorNPC(SurvivorFightFloor, survivorBossX, survivorBossY, "本层挑战（即将开放）", "surv_boss_stub", 100040)
 	case RunPhasePostWin:
-		w.addSurvivorNPC(e.floor, survivorSpawnX, survivorSpawnY, "奖励员", survNPCReward, 100060)
+		// 胜后奖励员出现在左上前线
+		w.addSurvivorNPC(e.floor, survivorBossX, survivorBossY, "奖励员", survNPCReward, 100060)
 	default:
 		// fight 中不刷放弃/商人
 	}

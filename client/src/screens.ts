@@ -344,6 +344,7 @@ export class CharSelectScreen implements Screen {
 
 // ---------------------------------------------------------------------------
 // 创建角色 0：选择普通 / 幸存者（建角分型；已有角色一律普通）
+// 样式对齐原版 MakeWindowDisp 九宫格对话框（与选线路 / 系统选单一致）
 
 export class MakeTypeScreen implements Screen {
   private app: App;
@@ -351,16 +352,24 @@ export class MakeTypeScreen implements Screen {
 
   frame() {
     const ui = this.app.ui;
-    ui.box(0, 0, VIEW_W, 600, "rgba(0,0,0,0.55)", true);
-    ui.text(VIEW_W / 2 - 100, 160, "选择角色类型", FONT.YELLOW);
-    ui.text(VIEW_W / 2 - 180, 200, "普通角色：大地图冒险。幸存者：固定地图区循环闯关。", FONT.WHITE);
-    if (ui.textButton(VIEW_W / 2 - 80, 260, "    普通角色    ", FONT.GREEN, "type-normal")) {
+    ui.image(CG.CHR_SEL_BG, VIEW_W / 2, 300);
+    // 5×5 格窗口（320×240），画面正中；内区再铺一层半透明底，方便读字
+    const W = 5, H = 5;
+    const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    ui.window(wx, wy, W, H, "type-wnd");
+    ui.box(wx + 18, wy + 14, wx + W * 64 - 18, wy + H * 48 - 14, "rgba(0,0,0,0.45)", true);
+    const title = "选择角色类型";
+    ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
+    ui.text(wx + 28, wy + 56, "普通：大地图冒险", FONT.WHITE);
+    ui.text(wx + 28, wy + 76, "幸存：固定地图区循环闯关", FONT.WHITE);
+    const cx = wx + 70;
+    if (ui.textButton(cx, wy + 110, "    普通角色    ", FONT.YELLOW, "type-normal")) {
       this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: false }));
     }
-    if (ui.textButton(VIEW_W / 2 - 80, 300, "    幸存者角色  ", FONT.AQUA, "type-surv")) {
+    if (ui.textButton(cx, wy + 140, "    幸存者角色  ", FONT.YELLOW, "type-surv")) {
       this.app.go(new MakeSelectScreen(this.app, { body: -1, color: Array(12).fill(0), dir: Array(12).fill(0), survivor: true }));
     }
-    if (ui.textButton(VIEW_W / 2 - 80, 360, "    返　　回    ", FONT.WHITE, "type-back")) {
+    if (ui.textButton(cx, wy + 180, "    回上一页    ", FONT.YELLOW, "type-back")) {
       this.app.go(new CharSelectScreen(this.app));
     }
     if (ui.hovered("type-normal")) ui.bottomLine = "在大地图游玩；不能进入幸存者地图区。";

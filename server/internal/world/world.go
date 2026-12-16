@@ -404,7 +404,7 @@ func (w *World) Enter(c store.Character, cl Client) {
 		w.placeOnFloor(e, c.Floor, c.X, c.Y, c.Dir)
 		if c.Survivor {
 			w.spawnSurvivorLayerNPCs(e)
-			w.sysMsg(e, "欢迎来到幸存者地图区。准备好后前往战斗区挑战。", colorWhite)
+			w.sysMsg(e, "欢迎来到幸存者地图区（右下出生，向左上推进）。准备好后前往左上出口进入战斗区。", colorWhite)
 		}
 		w.notifyLoginLogout(e, true) // 名片上的在线
 		w.deliverStoredMails(e)      // MessageFlush
