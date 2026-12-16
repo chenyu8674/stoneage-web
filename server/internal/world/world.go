@@ -157,6 +157,7 @@ type World struct {
 	quizzes    map[int]*quizState // 角色 ID → 正在进行的猜谜（quiz.go）
 	fam        *Families          // 家族（所有线路共用，family.go）
 	ameta      *AccountMetas      // 幸存者账号 meta（所有线路共用，accountmeta.go）
+	sruns      *SurvivorRuns      // 幸存者进行中局（所有线路共用，survivor_run.go）
 	// inbox 是别的线路送来的事（post），世界协程在 Do 之后与 wake 时做
 	inboxMu sync.Mutex
 	inbox   []func()
@@ -172,6 +173,7 @@ func New(game *data.Game, db store.Store, log *slog.Logger, seed int64) *World {
 
 	w.fam = NewFamilies(db, log)
 	w.ameta = NewAccountMetas(db, log)
+	w.sruns = NewSurvivorRuns(w.ameta, log)
 	go func() {
 		for f := range w.saves {
 			f()

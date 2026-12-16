@@ -82,3 +82,13 @@ func (w *World) ShareAccountMetas(m *AccountMetas) {
 	}
 	w.ameta = m
 }
+
+// SurvivorRuns 回传跨线路共享的幸存者局表；ShareSurvivorRuns 挂载同一份。
+func (w *World) SurvivorRuns() *SurvivorRuns { return w.sruns }
+
+func (w *World) ShareSurvivorRuns(r *SurvivorRuns) {
+	if r == nil {
+		return
+	}
+	w.sruns = r
+}

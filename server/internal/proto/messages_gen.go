@@ -417,6 +417,21 @@ type SurvivorUnlockBuy struct {
 
 func (*SurvivorUnlockBuy) MsgType() string { return "SurvivorUnlockBuy" }
 
+type SurvivorStartReq struct {
+}
+
+func (*SurvivorStartReq) MsgType() string { return "SurvivorStartReq" }
+
+type SurvivorAbandonReq struct {
+}
+
+func (*SurvivorAbandonReq) MsgType() string { return "SurvivorAbandonReq" }
+
+type SurvivorRunReq struct {
+}
+
+func (*SurvivorRunReq) MsgType() string { return "SurvivorRunReq" }
+
 type ChangePassword struct {
 	Old      string `json:"old,omitempty"`
 	Password string `json:"password,omitempty"`
@@ -961,6 +976,20 @@ type SurvivorUnlockResult struct {
 
 func (*SurvivorUnlockResult) MsgType() string { return "SurvivorUnlockResult" }
 
+type SurvivorRunState struct {
+	Active    bool   `json:"active,omitempty"`
+	Level     int    `json:"level,omitempty"`
+	Shell     int    `json:"shell,omitempty"`
+	Shellfish int    `json:"shellfish,omitempty"`
+	Cookie    int    `json:"cookie,omitempty"`
+	Floor     int    `json:"floor,omitempty"`
+	Wins      int    `json:"wins,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+func (*SurvivorRunState) MsgType() string { return "SurvivorRunState" }
+
 type AccountResult struct {
 	OK      bool   `json:"ok,omitempty"`
 	Message string `json:"message,omitempty"`
@@ -1272,6 +1301,12 @@ func DecodeClient(data []byte) (Message, error) {
 		m = &SurvivorUnlockListReq{}
 	case "SurvivorUnlockBuy":
 		m = &SurvivorUnlockBuy{}
+	case "SurvivorStartReq":
+		m = &SurvivorStartReq{}
+	case "SurvivorAbandonReq":
+		m = &SurvivorAbandonReq{}
+	case "SurvivorRunReq":
+		m = &SurvivorRunReq{}
 	case "ChangePassword":
 		m = &ChangePassword{}
 	case "ChangeSecret":

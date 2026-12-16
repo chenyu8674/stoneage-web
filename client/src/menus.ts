@@ -6,7 +6,7 @@
 //   聊天设定（2）、音效设定（3）、背景音乐（4）、滑鼠设定（6）
 // 坐标都是原版 800×600 模式下的值（这些窗口原版用 lpDraw->xSize 居中或固定在左上角，不再平移）。
 
-import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CSurvivorBadge, S2CSurvivorUnlockList, S2CSurvivorUnlockResult, SurvivorUnlockItem, S2CVendorList, VendorEntry } from "./proto.gen.ts";
+import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CSurvivorBadge, S2CSurvivorUnlockList, S2CSurvivorUnlockResult, S2CSurvivorRunState, SurvivorUnlockItem, S2CVendorList, VendorEntry } from "./proto.gen.ts";
 import { FONT, MID_X, SYS, VIEW_W, measure, type Ui, InputBox } from "./ui.ts";
 import { ItemWindow } from "./items.ts";
 import { TradeWindow } from "./trade.ts";
@@ -138,6 +138,9 @@ export interface MenuHost {
   badgeReq(): void;                             // 幸存徽章查询（SurvivorBadgeReq，账号层）
   unlockListReq(): void;                        // 局外强化目录（SurvivorUnlockListReq）
   unlockBuy(key: string): void;                 // 花徽章升一级（SurvivorUnlockBuy）
+  survivorStart(): void;                        // 开空白幸存者局（SurvivorStartReq）
+  survivorAbandon(): void;                      // 开战前放弃（SurvivorAbandonReq）
+  survivorRunReq(): void;                       // 查询进行中局（SurvivorRunReq）
   changePassword(old: string, password: string): void; // 都是 MD5
   changeSecret(password: string, secret: string): void;
 
@@ -645,6 +648,7 @@ export class Menus {
   private account: S2CAccountInfo | null = null;
   private badge: number | null = null;
   private unlockItems: SurvivorUnlockItem[] | null = null;
+  private runState: S2CSurvivorRunState | null = null;
   private acctBoxes: InputBox[] = [];
 
   setAccountInfo(m: S2CAccountInfo) { this.account = m; }
@@ -656,6 +660,10 @@ export class Menus {
   survivorUnlockResult(m: S2CSurvivorUnlockResult) {
     this.badge = m.badge
     this.host.chat(m.message, m.ok ? FONT.GREEN : FONT.RED)
+  }
+  setSurvivorRunState(m: S2CSurvivorRunState) {
+    this.runState = m
+    if (m.message) this.host.chat(m.message, m.active ? FONT.GREEN : FONT.AQUA)
   }
   /** 服务端的结果：成功就清空表单 */
   accountResult(ok: boolean) { if (ok) for (const b of this.acctBoxes) b.value = ""; }
@@ -679,8 +687,10 @@ export class Menus {
     this.removeAccountBoxes();
     this.badge = null;
     this.unlockItems = null;
+    this.runState = null;
     this.host.badgeReq();
     this.host.unlockListReq();
+    this.host.survivorRunReq();
   }
 
   private removeAccountBoxes() { for (const b of this.acctBoxes) b.remove(); this.acctBoxes = []; }
@@ -723,17 +733,25 @@ export class Menus {
     if (this.item(wx + W * 32 - 28, wy + H * 48 - 36, "返　回", "acct-back", FONT.AQUA)) this.go("main");
   }
 
-  // 幸存徽章 + 局外强化（账号层；不复用世界商店 shopBuy）
+  // 幸存徽章 + 局外强化 + 开局/放弃（账号层；不复用世界商店 / World.Enter）
   private badgeWnd() {
-    const ui = this.ui, W = 6, H = 7, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    const ui = this.ui, W = 6, H = 9, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     this.frameWnd(wx, wy, W, H, CG.WND_TITLE_SYSTEM);
     ui.box(wx + 22, wy + 44, wx + W * 64 - 22, wy + H * 48 - 10, "rgba(0,0,0,0.45)", true);
     const x = wx + 36;
-    let y = wy + 56;
-    ui.text(x, y, "幸存徽章 / 局外强化", FONT.YELLOW); y += 24;
+    let y = wy + 52;
+    ui.text(x, y, "幸存徽章 / 局外强化", FONT.YELLOW); y += 22;
     const badgeTxt = this.badge == null ? "读取中…" : String(this.badge);
-    ui.text(x, y, `当前徽章：${badgeTxt}（账号共享，与石币无关）`, FONT.AQUA); y += 24;
-    ui.text(x, y, "升级费 = 22+7×(目标Lv−1)；不可跳级。", FONT.GRAY); y += 22;
+    ui.text(x, y, `当前徽章：${badgeTxt}（账号共享，与石币无关）`, FONT.AQUA); y += 20;
+    const rs = this.runState;
+    if (!rs) ui.text(x, y, "局状态读取中…", FONT.GRAY);
+    else if (!rs.active) ui.text(x, y, "当前无进行中的幸存者局", FONT.GRAY);
+    else ui.text(x, y, `局内：Lv${rs.level} 层${rs.floor} 甲片${rs.shell}/海贝${rs.shellfish}/饼干${rs.cookie} [${rs.phase}]`, FONT.WHITE);
+    y += 20;
+    if (this.item(x, y, "【 开一局空白幸存者 】", "surv-start", FONT.GREEN)) this.host.survivorStart();
+    if (this.item(x + 200, y, "【 开战前放弃 】", "surv-abandon", FONT.RED)) this.host.survivorAbandon();
+    y += 24;
+    ui.text(x, y, "升级费 = 22+7×(目标Lv−1)；不可跳级。", FONT.GRAY); y += 20;
     const items = this.unlockItems;
     if (!items) ui.text(x, y, "强化目录读取中…", FONT.GRAY);
     else if (items.length === 0) ui.text(x, y, "暂无可购强化。", FONT.GRAY);

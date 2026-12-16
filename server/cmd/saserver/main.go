@@ -66,8 +66,9 @@ func main() {
 	// 每条线路一个独立的世界（原版每条线路是一台 gmsv），共用账号与角色存档
 	var lines []*server.Line
 	var wg sync.WaitGroup
-	var families *world.Families       // 家族是所有线路共用的（原版放在帐号服务器 AC）
+	var families *world.Families         // 家族是所有线路共用的（原版放在帐号服务器 AC）
 	var accountMetas *world.AccountMetas // 幸存者账号 meta 跨线路共享
+	var survivorRuns *world.SurvivorRuns // 幸存者进行中局跨线路共享
 	gms := map[string]bool{}
 	for _, a := range cfg.GMs {
 		gms[strings.ToLower(strings.TrimSpace(a))] = true
@@ -89,6 +90,10 @@ func main() {
 				accountMetas = w.AccountMetas()
 			}
 			w.ShareAccountMetas(accountMetas)
+			if survivorRuns == nil {
+				survivorRuns = w.SurvivorRuns()
+			}
+			w.ShareSurvivorRuns(survivorRuns)
 			lines = append(lines, &server.Line{ID: id, Group: gname, Name: n, World: w})
 			wg.Add(1)
 			go func() { w.Run(ctx); wg.Done() }()

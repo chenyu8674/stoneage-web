@@ -251,6 +251,12 @@ func (s *session) handleAccount(ctx context.Context, m proto.Message) bool {
 		s.sendSurvivorUnlockList()
 	case *proto.SurvivorUnlockBuy:
 		s.buySurvivorUnlock(m.Key)
+	case *proto.SurvivorStartReq:
+		s.survivorStart()
+	case *proto.SurvivorAbandonReq:
+		s.survivorAbandon()
+	case *proto.SurvivorRunReq:
+		s.sendSurvivorRun()
 	case *proto.ChangePassword:
 		s.changeAccount(ctx, m.Old, "密码", func() error { return st.SetPassword(ctx, s.account.Name, m.Password) }, m.Password)
 	case *proto.ChangeSecret:
@@ -333,6 +339,72 @@ func (s *session) buySurvivorUnlock(key string) {
 	s.Send(&proto.SurvivorUnlockResult{OK: true, Message: fmt.Sprintf("已升级（花费 %d）", cost), Badge: m.Badge, Key: key, Lv: lv})
 	s.sendSurvivorUnlockList()
 	s.Send(&proto.SurvivorBadge{Badge: m.Badge})
+}
+
+func (s *session) survivorRuns() *world.SurvivorRuns {
+	if s.line != nil && s.line.World != nil {
+		return s.line.World.SurvivorRuns()
+	}
+	if len(s.srv.Lines) > 0 && s.srv.Lines[0].World != nil {
+		return s.srv.Lines[0].World.SurvivorRuns()
+	}
+	return nil
+}
+
+func (s *session) sendSurvivorRun() {
+	sr := s.survivorRuns()
+	if sr == nil {
+		s.Send(&proto.SurvivorRunState{Active: false, Message: "服务未就绪"})
+		return
+	}
+	run, ok := sr.Get(s.account.ID)
+	if !ok {
+		s.Send(&proto.SurvivorRunState{Active: false, Message: "当前没有进行中的幸存者局"})
+		return
+	}
+	s.Send(&proto.SurvivorRunState{
+		Active: true, Level: run.Level, Shell: run.Shell, Shellfish: run.Shellfish, Cookie: run.Cookie,
+		Floor: run.Floor, Wins: run.Wins, Phase: run.Phase,
+	})
+}
+
+func (s *session) survivorStart() {
+	sr := s.survivorRuns()
+	if sr == nil {
+		s.Send(&proto.SurvivorRunState{Active: false, Message: "服务未就绪"})
+		return
+	}
+	run, err := sr.Start(s.account.ID)
+	if err != nil {
+		msg := err.Error()
+		if errors.Is(err, world.ErrSurvivorRunExists) {
+			msg = "已有进行中的幸存者局"
+		}
+		s.Send(&proto.SurvivorRunState{Active: false, Message: msg})
+		s.sendSurvivorRun()
+		return
+	}
+	s.Send(&proto.SurvivorRunState{
+		Active: true, Level: run.Level, Shell: run.Shell, Shellfish: run.Shellfish, Cookie: run.Cookie,
+		Floor: run.Floor, Wins: run.Wins, Phase: run.Phase, Message: "已开局（空白 1 级；未进大地图）",
+	})
+}
+
+func (s *session) survivorAbandon() {
+	sr := s.survivorRuns()
+	if sr == nil {
+		s.Send(&proto.SurvivorRunState{Active: false, Message: "服务未就绪"})
+		return
+	}
+	if err := sr.Abandon(s.account.ID); err != nil {
+		msg := err.Error()
+		if errors.Is(err, world.ErrSurvivorRunNone) {
+			msg = "没有进行中的幸存者局"
+		}
+		s.Send(&proto.SurvivorRunState{Active: false, Message: msg})
+		return
+	}
+	s.Send(&proto.SurvivorRunState{Active: false, Message: "已放弃本局（未补发徽章）"})
 }
 
 // changeAccount：验目前的密码（current 是它的 MD5），对了就执行 apply。newValue 也要是 MD5。
