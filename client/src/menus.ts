@@ -6,7 +6,7 @@
 //   聊天设定（2）、音效设定（3）、背景音乐（4）、滑鼠设定（6）
 // 坐标都是原版 800×600 模式下的值（这些窗口原版用 lpDraw->xSize 居中或固定在左上角，不再平移）。
 
-import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CSurvivorBadge, S2CVendorList, VendorEntry } from "./proto.gen.ts";
+import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CSurvivorBadge, S2CSurvivorUnlockList, S2CSurvivorUnlockResult, SurvivorUnlockItem, S2CVendorList, VendorEntry } from "./proto.gen.ts";
 import { FONT, MID_X, SYS, VIEW_W, measure, type Ui, InputBox } from "./ui.ts";
 import { ItemWindow } from "./items.ts";
 import { TradeWindow } from "./trade.ts";
@@ -136,6 +136,8 @@ export interface MenuHost {
   partyKick(slot: number): void;                // 状态窗口队伍页的踢人（lssproto_KTEAM_send）
   accountReq(): void;                           // 系统窗口"个人信息"：要账号资料（AccountInfoReq）
   badgeReq(): void;                             // 幸存徽章查询（SurvivorBadgeReq，账号层）
+  unlockListReq(): void;                        // 局外强化目录（SurvivorUnlockListReq）
+  unlockBuy(key: string): void;                 // 花徽章升一级（SurvivorUnlockBuy）
   changePassword(old: string, password: string): void; // 都是 MD5
   changeSecret(password: string, secret: string): void;
 
@@ -642,10 +644,19 @@ export class Menus {
   // 目前密码 / 新安全码 → 修改安全码。密码与安全码都只送 MD5；结果（AccountResult）写在聊天栏。
   private account: S2CAccountInfo | null = null;
   private badge: number | null = null;
+  private unlockItems: SurvivorUnlockItem[] | null = null;
   private acctBoxes: InputBox[] = [];
 
   setAccountInfo(m: S2CAccountInfo) { this.account = m; }
   setSurvivorBadge(m: S2CSurvivorBadge) { this.badge = m.badge; }
+  setSurvivorUnlockList(m: S2CSurvivorUnlockList) {
+    this.badge = m.badge
+    this.unlockItems = m.items ?? []
+  }
+  survivorUnlockResult(m: S2CSurvivorUnlockResult) {
+    this.badge = m.badge
+    this.host.chat(m.message, m.ok ? FONT.GREEN : FONT.RED)
+  }
   /** 服务端的结果：成功就清空表单 */
   accountResult(ok: boolean) { if (ok) for (const b of this.acctBoxes) b.value = ""; }
 
@@ -667,7 +678,9 @@ export class Menus {
   private openBadge() {
     this.removeAccountBoxes();
     this.badge = null;
+    this.unlockItems = null;
     this.host.badgeReq();
+    this.host.unlockListReq();
   }
 
   private removeAccountBoxes() { for (const b of this.acctBoxes) b.remove(); this.acctBoxes = []; }
@@ -710,19 +723,36 @@ export class Menus {
     if (this.item(wx + W * 32 - 28, wy + H * 48 - 36, "返　回", "acct-back", FONT.AQUA)) this.go("main");
   }
 
-  // 幸存徽章面板（账号层只读；与石币/寄放/任务旗无关）
+  // 幸存徽章 + 局外强化（账号层；不复用世界商店 shopBuy）
   private badgeWnd() {
-    const ui = this.ui, W = 5, H = 4, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    const ui = this.ui, W = 6, H = 7, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     this.frameWnd(wx, wy, W, H, CG.WND_TITLE_SYSTEM);
     ui.box(wx + 22, wy + 44, wx + W * 64 - 22, wy + H * 48 - 10, "rgba(0,0,0,0.45)", true);
     const x = wx + 36;
-    let y = wy + 60;
-    ui.text(x, y, "幸存徽章", FONT.YELLOW); y += 28;
-    if (this.badge == null) ui.text(x, y, "读取中…", FONT.GRAY);
+    let y = wy + 56;
+    ui.text(x, y, "幸存徽章 / 局外强化", FONT.YELLOW); y += 24;
+    const badgeTxt = this.badge == null ? "读取中…" : String(this.badge);
+    ui.text(x, y, `当前徽章：${badgeTxt}（账号共享，与石币无关）`, FONT.AQUA); y += 24;
+    ui.text(x, y, "升级费 = 22+7×(目标Lv−1)；不可跳级。", FONT.GRAY); y += 22;
+    const items = this.unlockItems;
+    if (!items) ui.text(x, y, "强化目录读取中…", FONT.GRAY);
+    else if (items.length === 0) ui.text(x, y, "暂无可购强化。", FONT.GRAY);
     else {
-      ui.text(x, y, `当前数量：${this.badge}`, FONT.WHITE); y += 22;
-      ui.text(x, y, "账号共享，换角色数量不变。", FONT.AQUA); y += 22;
-      ui.text(x, y, "与石币无关，不能交易或邮件转移。", FONT.GRAY);
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i]
+        const full = it.lv >= it.maxLv
+        const costTxt = full ? "已满级" : `下一级 ${it.nextCost}`
+        ui.text(x, y, `${it.name}  Lv${it.lv}/${it.maxLv}  ${costTxt}`, FONT.WHITE)
+        y += 18
+        ui.text(x, y, it.effect, FONT.GRAY)
+        y += 18
+        if (!full) {
+          if (this.item(x, y, `【 升级 ${it.name} 】`, `unlock-buy-${it.key}`, FONT.GREEN)) {
+            this.host.unlockBuy(it.key)
+          }
+          y += 22
+        } else y += 8
+      }
     }
     if (this.item(wx + W * 32 - 28, wy + H * 48 - 36, "返　回", "badge-back", FONT.AQUA)) this.go("main");
   }

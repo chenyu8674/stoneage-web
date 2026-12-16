@@ -414,6 +414,8 @@ const app: App = {
     c.on("GmMenu", (m) => { gmItems = m.items; if (screen instanceof FieldScreen) screen.setGmMenu(m.items); });
     c.on("AccountInfo", (m) => { if (screen instanceof FieldScreen) screen.menus.setAccountInfo(m); });
     c.on("SurvivorBadge", (m) => { if (screen instanceof FieldScreen) screen.menus.setSurvivorBadge(m); });
+    c.on("SurvivorUnlockList", (m) => { if (screen instanceof FieldScreen) screen.menus.setSurvivorUnlockList(m); });
+    c.on("SurvivorUnlockResult", (m) => { if (screen instanceof FieldScreen) screen.menus.survivorUnlockResult(m); });
     c.on("AccountResult", (m) => { chat(m.message, m.ok ? FONT.GREEN : FONT.RED); if (screen instanceof FieldScreen) screen.menus.accountResult(m.ok); });
     c.on("QuestLog", (m) => { questLog = m.quests ?? []; questAvail = m.available ?? []; if (screen instanceof FieldScreen) screen.setQuests(questLog); });
     c.on("GmList", (m) => { if (screen instanceof FieldScreen) screen.gmList(m.kind, m.entries); });
@@ -811,6 +813,8 @@ class FieldScreen implements Screen {
     partyKick: (slot) => app.net?.send({ t: "PartyKick", slot }),
     accountReq: () => app.net?.send({ t: "AccountInfoReq" }),
     badgeReq: () => app.net?.send({ t: "SurvivorBadgeReq" }),
+    unlockListReq: () => app.net?.send({ t: "SurvivorUnlockListReq" }),
+    unlockBuy: (key) => app.net?.send({ t: "SurvivorUnlockBuy", key }),
     changePassword: (old, password) => app.net?.send({ t: "ChangePassword", old, password }),
     changeSecret: (password, secret) => app.net?.send({ t: "ChangeSecret", password, secret }),
     action: (no) => { const s = field?.self; if (s) { app.net?.send({ t: "Action", x: s.x, y: s.y, action: no }); s.setAct(no); } },

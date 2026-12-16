@@ -264,6 +264,15 @@ type PetResult struct {
 	Level   int    `json:"level,omitempty"`
 }
 
+type SurvivorUnlockItem struct {
+	Key      string `json:"key,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Lv       int    `json:"lv,omitempty"`
+	MaxLv    int    `json:"maxLv,omitempty"`
+	NextCost int    `json:"nextCost,omitempty"`
+	Effect   string `json:"effect,omitempty"`
+}
+
 type SetFlags struct {
 	Flags int `json:"flags,omitempty"`
 }
@@ -396,6 +405,17 @@ type SurvivorBadgeReq struct {
 }
 
 func (*SurvivorBadgeReq) MsgType() string { return "SurvivorBadgeReq" }
+
+type SurvivorUnlockListReq struct {
+}
+
+func (*SurvivorUnlockListReq) MsgType() string { return "SurvivorUnlockListReq" }
+
+type SurvivorUnlockBuy struct {
+	Key string `json:"key,omitempty"`
+}
+
+func (*SurvivorUnlockBuy) MsgType() string { return "SurvivorUnlockBuy" }
 
 type ChangePassword struct {
 	Old      string `json:"old,omitempty"`
@@ -924,6 +944,23 @@ type SurvivorBadge struct {
 
 func (*SurvivorBadge) MsgType() string { return "SurvivorBadge" }
 
+type SurvivorUnlockList struct {
+	Badge int                  `json:"badge,omitempty"`
+	Items []SurvivorUnlockItem `json:"items,omitempty"`
+}
+
+func (*SurvivorUnlockList) MsgType() string { return "SurvivorUnlockList" }
+
+type SurvivorUnlockResult struct {
+	OK      bool   `json:"ok,omitempty"`
+	Message string `json:"message,omitempty"`
+	Badge   int    `json:"badge,omitempty"`
+	Key     string `json:"key,omitempty"`
+	Lv      int    `json:"lv,omitempty"`
+}
+
+func (*SurvivorUnlockResult) MsgType() string { return "SurvivorUnlockResult" }
+
 type AccountResult struct {
 	OK      bool   `json:"ok,omitempty"`
 	Message string `json:"message,omitempty"`
@@ -1231,6 +1268,10 @@ func DecodeClient(data []byte) (Message, error) {
 		m = &AccountInfoReq{}
 	case "SurvivorBadgeReq":
 		m = &SurvivorBadgeReq{}
+	case "SurvivorUnlockListReq":
+		m = &SurvivorUnlockListReq{}
+	case "SurvivorUnlockBuy":
+		m = &SurvivorUnlockBuy{}
 	case "ChangePassword":
 		m = &ChangePassword{}
 	case "ChangeSecret":

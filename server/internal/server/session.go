@@ -247,6 +247,10 @@ func (s *session) handleAccount(ctx context.Context, m proto.Message) bool {
 		s.Send(&proto.AccountInfo{Account: info.Name, Created: info.CreatedAt.Format("2006-01-02"), Chars: len(chars), HasSecret: info.HasSecret})
 	case *proto.SurvivorBadgeReq:
 		s.sendSurvivorBadge()
+	case *proto.SurvivorUnlockListReq:
+		s.sendSurvivorUnlockList()
+	case *proto.SurvivorUnlockBuy:
+		s.buySurvivorUnlock(m.Key)
 	case *proto.ChangePassword:
 		s.changeAccount(ctx, m.Old, "密码", func() error { return st.SetPassword(ctx, s.account.Name, m.Password) }, m.Password)
 	case *proto.ChangeSecret:
@@ -280,6 +284,54 @@ func (s *session) sendSurvivorBadge() {
 		s.Send(&proto.AccountResult{OK: false, Message: "读取幸存徽章失败"})
 		return
 	}
+	s.Send(&proto.SurvivorBadge{Badge: m.Badge})
+}
+
+func (s *session) sendSurvivorUnlockList() {
+	am := s.accountMetas()
+	if am == nil {
+		s.Send(&proto.SurvivorUnlockList{Badge: 0, Items: nil})
+		return
+	}
+	m, err := am.Get(s.account.ID)
+	if err != nil {
+		s.Send(&proto.SurvivorUnlockResult{OK: false, Message: "读取局外强化失败"})
+		return
+	}
+	items := make([]proto.SurvivorUnlockItem, 0, len(world.SurvivorUnlockCatalog))
+	for _, d := range world.SurvivorUnlockCatalog {
+		lv := m.Unlocks[d.Key]
+		nextCost := 0
+		if lv < d.MaxLv {
+			nextCost = world.UnlockUpgradeCost(lv + 1)
+		}
+		items = append(items, proto.SurvivorUnlockItem{
+			Key: d.Key, Name: d.Name, Lv: lv, MaxLv: d.MaxLv, NextCost: nextCost, Effect: d.Effect,
+		})
+	}
+	s.Send(&proto.SurvivorUnlockList{Badge: m.Badge, Items: items})
+}
+
+func (s *session) buySurvivorUnlock(key string) {
+	am := s.accountMetas()
+	if am == nil {
+		s.Send(&proto.SurvivorUnlockResult{OK: false, Message: "服务未就绪"})
+		return
+	}
+	m, lv, cost, err := am.BuyUnlock(s.account.ID, key)
+	if err != nil {
+		msg := "升级失败"
+		switch {
+		case errors.Is(err, store.ErrInsufficientBadge):
+			msg = fmt.Sprintf("幸存徽章不足（需要 %d）", cost)
+		case errors.Is(err, world.ErrUnlockDenied):
+			msg = err.Error()
+		}
+		s.Send(&proto.SurvivorUnlockResult{OK: false, Message: msg, Badge: m.Badge, Key: key, Lv: lv})
+		return
+	}
+	s.Send(&proto.SurvivorUnlockResult{OK: true, Message: fmt.Sprintf("已升级（花费 %d）", cost), Badge: m.Badge, Key: key, Lv: lv})
+	s.sendSurvivorUnlockList()
 	s.Send(&proto.SurvivorBadge{Badge: m.Badge})
 }
 

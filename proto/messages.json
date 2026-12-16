@@ -39,7 +39,8 @@
     "GmEntry": [["id", "int"], ["name", "string"], ["info", "string"], ["image", "int"]],
     "QuestEntry": [["id", "int"], ["name", "string"], ["state", "string"], ["hint", "string"]],
     "AddressEntry": [["slot", "int"], ["used", "bool"], ["name", "string"], ["level", "int"], ["dp", "int"], ["online", "int"], ["face", "int"], ["trans", "int"]],
-    "PetResult": [["slot", "int"], ["name", "string"], ["exp", "int"], ["levelUp", "int"], ["level", "int"]]
+    "PetResult": [["slot", "int"], ["name", "string"], ["exp", "int"], ["levelUp", "int"], ["level", "int"]],
+    "SurvivorUnlockItem": [["key", "string"], ["name", "string"], ["lv", "int"], ["maxLv", "int"], ["nextCost", "int"], ["effect", "string"]]
   },
   "c2s": {
     "SetFlags": [["flags", "int"]],
@@ -62,6 +63,8 @@
     "ResetPassword": [["account", "string"], ["secret", "string"], ["password", "string"]],
     "AccountInfoReq": [],
     "SurvivorBadgeReq": [],
+    "SurvivorUnlockListReq": [],
+    "SurvivorUnlockBuy": [["key", "string"]],
     "ChangePassword": [["old", "string"], ["password", "string"]],
     "ChangeSecret": [["password", "string"], ["secret", "string"]],
     "Login": [["account", "string"], ["password", "string"]],
@@ -143,6 +146,8 @@
     "AuthResult": [["ok", "bool"], ["message", "string"]],
     "AccountInfo": [["account", "string"], ["created", "string"], ["chars", "int"], ["hasSecret", "bool"]],
     "SurvivorBadge": [["badge", "int"]],
+    "SurvivorUnlockList": [["badge", "int"], ["items", "SurvivorUnlockItem[]"]],
+    "SurvivorUnlockResult": [["ok", "bool"], ["message", "string"], ["badge", "int"], ["key", "string"], ["lv", "int"]],
     "AccountResult": [["ok", "bool"], ["message", "string"]],
     "ServerList": [["groups", "ServerGroup[]"]],
     "LineSelected": [["id", "int"], ["name", "string"]],
