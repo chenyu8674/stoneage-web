@@ -298,7 +298,7 @@ export class CharSelectScreen implements Screen {
   frame() {
     const ui = this.app.ui, ix = OX, iy = OY;
     ui.image(CG.CHR_SEL_BG, VIEW_W / 2, 300);
-    // 类型对话框打开时不登记人物名字/属性数字等 overlay 文字，否则会盖在九宫格窗口上
+    // 类型对话框打开时：不画人物名字/属性数字（它们走 2D overlay，会盖在 WebGL 九宫格窗上）
     if (this.typeDlg) {
       this.drawTypeDlg();
       return;
@@ -350,12 +350,16 @@ export class CharSelectScreen implements Screen {
   /** 叠在角色选择画面上的类型对话框（普通 / 幸存者） */
   private drawTypeDlg() {
     const ui = this.app.ui;
+    // 保险：清掉本帧已登记的 overlay 字/框，避免属性数字浮在对话框上
+    ui.texts.length = 0;
+    ui.boxes.length = 0;
     ui.hitBox(0, 0, VIEW_W, VIEW_H, "type-block", false);
-    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.35)", true);
+    // 遮罩加厚，挡住选角底图上印好的「等级/耐久力」等标签透进对话框
+    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.55)", true);
     const W = 5, H = 5;
     const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     ui.window(wx, wy, W, H, "type-wnd");
-    ui.box(wx + 18, wy + 14, wx + W * 64 - 18, wy + H * 48 - 14, "rgba(0,0,0,0.45)", true);
+    ui.box(wx + 12, wy + 10, wx + W * 64 - 12, wy + H * 48 - 10, "rgba(0,0,0,0.88)", true);
     const title = "选择角色类型";
     ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
     ui.text(wx + 28, wy + 56, "普通：大地图冒险", FONT.WHITE);
@@ -514,13 +518,15 @@ export class MakeSelectScreen implements Screen {
 
   private drawNameDlg() {
     const ui = this.app.ui;
+    ui.texts.length = 0;
+    ui.boxes.length = 0;
     ui.hitBox(0, 0, VIEW_W, VIEW_H, "name-block", false);
-    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.45)", true);
+    ui.box(0, 0, VIEW_W, VIEW_H, "rgba(0,0,0,0.55)", true);
     if (this.msgOpen) return;
     const W = 5, H = 3;
     const wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     ui.window(wx, wy, W, H, "name-wnd");
-    ui.box(wx + 18, wy + 14, wx + W * 64 - 18, wy + H * 48 - 14, "rgba(0,0,0,0.45)", true);
+    ui.box(wx + 12, wy + 10, wx + W * 64 - 12, wy + H * 48 - 10, "rgba(0,0,0,0.88)", true);
     const title = "请输入名字";
     ui.text(wx + (W * 64 - measure(title)) / 2, wy + 28, title, FONT.YELLOW);
     ui.text(wx + 36, wy + 70, "名　字", FONT.WHITE);
