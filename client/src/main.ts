@@ -413,6 +413,7 @@ const app: App = {
     // GM 指令选单：只有 GM 上线时服务端才发（config.yaml 的 gms）
     c.on("GmMenu", (m) => { gmItems = m.items; if (screen instanceof FieldScreen) screen.setGmMenu(m.items); });
     c.on("AccountInfo", (m) => { if (screen instanceof FieldScreen) screen.menus.setAccountInfo(m); });
+    c.on("SurvivorBadge", (m) => { if (screen instanceof FieldScreen) screen.menus.setSurvivorBadge(m); });
     c.on("AccountResult", (m) => { chat(m.message, m.ok ? FONT.GREEN : FONT.RED); if (screen instanceof FieldScreen) screen.menus.accountResult(m.ok); });
     c.on("QuestLog", (m) => { questLog = m.quests ?? []; questAvail = m.available ?? []; if (screen instanceof FieldScreen) screen.setQuests(questLog); });
     c.on("GmList", (m) => { if (screen instanceof FieldScreen) screen.gmList(m.kind, m.entries); });
@@ -809,6 +810,7 @@ class FieldScreen implements Screen {
     vendor: (cmd, title, kinds, slots, prices) => app.net?.send({ t: "Vendor", cmd, title, kinds, slots, prices }),
     partyKick: (slot) => app.net?.send({ t: "PartyKick", slot }),
     accountReq: () => app.net?.send({ t: "AccountInfoReq" }),
+    badgeReq: () => app.net?.send({ t: "SurvivorBadgeReq" }),
     changePassword: (old, password) => app.net?.send({ t: "ChangePassword", old, password }),
     changeSecret: (password, secret) => app.net?.send({ t: "ChangeSecret", password, secret }),
     action: (no) => { const s = field?.self; if (s) { app.net?.send({ t: "Action", x: s.x, y: s.y, action: no }); s.setAct(no); } },

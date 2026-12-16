@@ -392,6 +392,11 @@ type AccountInfoReq struct {
 
 func (*AccountInfoReq) MsgType() string { return "AccountInfoReq" }
 
+type SurvivorBadgeReq struct {
+}
+
+func (*SurvivorBadgeReq) MsgType() string { return "SurvivorBadgeReq" }
+
 type ChangePassword struct {
 	Old      string `json:"old,omitempty"`
 	Password string `json:"password,omitempty"`
@@ -913,6 +918,12 @@ type AccountInfo struct {
 
 func (*AccountInfo) MsgType() string { return "AccountInfo" }
 
+type SurvivorBadge struct {
+	Badge int `json:"badge,omitempty"`
+}
+
+func (*SurvivorBadge) MsgType() string { return "SurvivorBadge" }
+
 type AccountResult struct {
 	OK      bool   `json:"ok,omitempty"`
 	Message string `json:"message,omitempty"`
@@ -1218,6 +1229,8 @@ func DecodeClient(data []byte) (Message, error) {
 		m = &ResetPassword{}
 	case "AccountInfoReq":
 		m = &AccountInfoReq{}
+	case "SurvivorBadgeReq":
+		m = &SurvivorBadgeReq{}
 	case "ChangePassword":
 		m = &ChangePassword{}
 	case "ChangeSecret":

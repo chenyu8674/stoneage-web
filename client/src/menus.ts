@@ -6,7 +6,7 @@
 //   聊天设定（2）、音效设定（3）、背景音乐（4）、滑鼠设定（6）
 // 坐标都是原版 800×600 模式下的值（这些窗口原版用 lpDraw->xSize 居中或固定在左上角，不再平移）。
 
-import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CVendorList, VendorEntry } from "./proto.gen.ts";
+import type { PartyMember, S2CAccountInfo, S2CNpcWindow, S2CPets, S2CStatus, S2CSurvivorBadge, S2CVendorList, VendorEntry } from "./proto.gen.ts";
 import { FONT, MID_X, SYS, VIEW_W, measure, type Ui, InputBox } from "./ui.ts";
 import { ItemWindow } from "./items.ts";
 import { TradeWindow } from "./trade.ts";
@@ -135,6 +135,7 @@ export interface MenuHost {
   vendor(cmd: string, title: string, kinds: number[], slots: number[], prices: number[]): void; // 摆摊（Vendor）
   partyKick(slot: number): void;                // 状态窗口队伍页的踢人（lssproto_KTEAM_send）
   accountReq(): void;                           // 系统窗口"个人信息"：要账号资料（AccountInfoReq）
+  badgeReq(): void;                             // 幸存徽章查询（SurvivorBadgeReq，账号层）
   changePassword(old: string, password: string): void; // 都是 MD5
   changeSecret(password: string, secret: string): void;
 
@@ -144,7 +145,7 @@ export interface MenuHost {
   place(): [number, number, number];            // 楼层、x、y
 }
 
-type SystemPage = "main" | "home" | "logout" | "chat" | "se" | "bgm" | "mouse" | "account";
+type SystemPage = "main" | "home" | "logout" | "chat" | "se" | "bgm" | "mouse" | "account" | "badge";
 
 /** 战斗结果窗口里的一只宠物 */
 export interface ResultPet { name: string; exp: number; lvUp: boolean; }
@@ -617,7 +618,9 @@ export class Menus {
 
   private go(page: SystemPage) {
     this.page = page;
-    if (page === "account") this.openAccount(); else this.removeAccountBoxes();
+    if (page === "account") this.openAccount();
+    else if (page === "badge") this.openBadge();
+    else this.removeAccountBoxes();
   }
 
   private systemWindow() {
@@ -630,6 +633,7 @@ export class Menus {
       case "bgm": return this.bgmWnd();
       case "mouse": return this.mouseWnd();
       case "account": return this.accountWnd();
+      case "badge": return this.badgeWnd();
     }
   }
 
@@ -637,16 +641,20 @@ export class Menus {
   // 账号名、注册日期、角色数、有没有安全码（AccountInfo），下面两组表单：旧密码 / 新密码 / 确认 → 修改密码；
   // 目前密码 / 新安全码 → 修改安全码。密码与安全码都只送 MD5；结果（AccountResult）写在聊天栏。
   private account: S2CAccountInfo | null = null;
+  private badge: number | null = null;
   private acctBoxes: InputBox[] = [];
 
   setAccountInfo(m: S2CAccountInfo) { this.account = m; }
+  setSurvivorBadge(m: S2CSurvivorBadge) { this.badge = m.badge; }
   /** 服务端的结果：成功就清空表单 */
   accountResult(ok: boolean) { if (ok) for (const b of this.acctBoxes) b.value = ""; }
 
   private openAccount() {
     this.removeAccountBoxes();
     this.account = null;
+    this.badge = null;
     this.host.accountReq();
+    this.host.badgeReq();
     const W = 6, wx = (VIEW_W - W * 64) / 2, wy = (600 - 9 * 48) / 2;
     const make = (y: number, max: number) => {
       const b = new InputBox(this.host.canvas, wx + 150, y, 180, 16, { password: true, maxLength: max });
@@ -654,6 +662,12 @@ export class Menus {
       return b;
     };
     this.acctBoxes = [make(wy + 166, 64), make(wy + 192, 64), make(wy + 218, 64), make(wy + 290, 64), make(wy + 316, 32)];
+  }
+
+  private openBadge() {
+    this.removeAccountBoxes();
+    this.badge = null;
+    this.host.badgeReq();
   }
 
   private removeAccountBoxes() { for (const b of this.acctBoxes) b.remove(); this.acctBoxes = []; }
@@ -669,6 +683,8 @@ export class Menus {
     else {
       ui.text(x, y, `账号：${a.account}　　角色：${this.host.status?.name ?? ""}`, FONT.WHITE); y += 20;
       ui.text(x, y, `注册日期：${a.created}　　角色数：${a.chars}　　安全码：${a.hasSecret ? "已设定" : "未设定"}`, FONT.WHITE); y += 20;
+      const badgeTxt = this.badge == null ? "读取中…" : String(this.badge);
+      ui.text(x, y, `幸存徽章：${badgeTxt}（账号共享，换角色不变）`, FONT.AQUA); y += 20;
     }
     const row = (ry: number, label: string, i: number) => {
       ui.text(x, ry, label, FONT.WHITE);
@@ -694,10 +710,27 @@ export class Menus {
     if (this.item(wx + W * 32 - 28, wy + H * 48 - 36, "返　回", "acct-back", FONT.AQUA)) this.go("main");
   }
 
+  // 幸存徽章面板（账号层只读；与石币/寄放/任务旗无关）
+  private badgeWnd() {
+    const ui = this.ui, W = 5, H = 4, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    this.frameWnd(wx, wy, W, H, CG.WND_TITLE_SYSTEM);
+    ui.box(wx + 22, wy + 44, wx + W * 64 - 22, wy + H * 48 - 10, "rgba(0,0,0,0.45)", true);
+    const x = wx + 36;
+    let y = wy + 60;
+    ui.text(x, y, "幸存徽章", FONT.YELLOW); y += 28;
+    if (this.badge == null) ui.text(x, y, "读取中…", FONT.GRAY);
+    else {
+      ui.text(x, y, `当前数量：${this.badge}`, FONT.WHITE); y += 22;
+      ui.text(x, y, "账号共享，换角色数量不变。", FONT.AQUA); y += 22;
+      ui.text(x, y, "与石币无关，不能交易或邮件转移。", FONT.GRAY);
+    }
+    if (this.item(wx + W * 32 - 28, wy + H * 48 - 36, "返　回", "badge-back", FONT.AQUA)) this.go("main");
+  }
+
   // 原版 _NEW_SYSTEM_MENU 是 7×8 的三栏窗口，大半是私服功能（充值、卡密等）。这里只放实现了的项目，
-  // 用同样的行距（34）与栏距（140），窗口缩成 5×7。
+  // 用同样的行距（34）与栏距（140），窗口缩成 5×8（多一项幸存徽章）。
   private systemMain() {
-    const W = 5, H = 7, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
+    const W = 5, H = 8, wx = (VIEW_W - W * 64) / 2, wy = (600 - H * 48) / 2;
     this.frameWnd(wx, wy, W, H, CG.WND_TITLE_SYSTEM);
     const x = wx + 28;
     let y = wy + 54;
@@ -716,6 +749,8 @@ export class Menus {
     let y2 = wy + 54;
     if (this.item(x + 140, y2, "    个人信息    ", "sys-account")) this.go("account"); y2 += 34;
     if (this.ui.hovered("sys-account")) this.ui.bottomLine = "账号资料，修改密码与安全码。";
+    if (this.item(x + 140, y2, "    幸存徽章    ", "sys-badge")) this.go("badge"); y2 += 34;
+    if (this.ui.hovered("sys-badge")) this.ui.bottomLine = "账号幸存徽章数量（跨角色共享，与石币无关）。";
     if (this.item(x + 140, y2, settings.hideOthers ? "    人物显示    " : "    人物屏蔽    ", "sys-hide")) {
       settings.hideOthers = !settings.hideOthers;
       this.host.chat(settings.hideOthers ? "屏蔽周边人物！" : "显示周边人物！", FONT.RED);

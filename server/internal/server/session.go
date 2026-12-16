@@ -245,6 +245,8 @@ func (s *session) handleAccount(ctx context.Context, m proto.Message) bool {
 		}
 		chars, _ := st.ListCharacters(ctx, s.account.ID)
 		s.Send(&proto.AccountInfo{Account: info.Name, Created: info.CreatedAt.Format("2006-01-02"), Chars: len(chars), HasSecret: info.HasSecret})
+	case *proto.SurvivorBadgeReq:
+		s.sendSurvivorBadge()
 	case *proto.ChangePassword:
 		s.changeAccount(ctx, m.Old, "密码", func() error { return st.SetPassword(ctx, s.account.Name, m.Password) }, m.Password)
 	case *proto.ChangeSecret:
@@ -253,6 +255,32 @@ func (s *session) handleAccount(ctx context.Context, m proto.Message) bool {
 		return false
 	}
 	return true
+}
+
+// accountMetas 取跨线路共享的账号 meta；未选线时用第一条线路的共享实例。
+func (s *session) accountMetas() *world.AccountMetas {
+	if s.line != nil && s.line.World != nil {
+		return s.line.World.AccountMetas()
+	}
+	if len(s.srv.Lines) > 0 && s.srv.Lines[0].World != nil {
+		return s.srv.Lines[0].World.AccountMetas()
+	}
+	return nil
+}
+
+// sendSurvivorBadge 回传账号幸存徽章（只读；不经石币/寄放/任务旗）。
+func (s *session) sendSurvivorBadge() {
+	am := s.accountMetas()
+	if am == nil {
+		s.Send(&proto.SurvivorBadge{Badge: 0})
+		return
+	}
+	m, err := am.Get(s.account.ID)
+	if err != nil {
+		s.Send(&proto.AccountResult{OK: false, Message: "读取幸存徽章失败"})
+		return
+	}
+	s.Send(&proto.SurvivorBadge{Badge: m.Badge})
 }
 
 // changeAccount：验目前的密码（current 是它的 MD5），对了就执行 apply。newValue 也要是 MD5。
